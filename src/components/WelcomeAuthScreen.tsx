@@ -1,6 +1,20 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useSignIn, useSignUp } from '@clerk/react';
-import { ArrowLeft } from 'lucide-react';
+import { ArrowLeft, Eye, EyeOff, Wand2 } from 'lucide-react';
+
+function generateSuggestedPassword(): string {
+  const upper = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+  const lower = 'abcdefghijkmnopqrstuvwxyz';
+  const digits = '23456789';
+  const symbols = '!@#$%&*';
+  const all = upper + lower + digits + symbols;
+  const pick = (pool: string) => pool[Math.floor(Math.random() * pool.length)];
+  const chars = [pick(upper), pick(lower), pick(digits), pick(symbols)];
+  while (chars.length < 12) {
+    chars.push(pick(all));
+  }
+  return chars.sort(() => Math.random() - 0.5).join('');
+}
 
 type AuthMode = 'choice' | 'signup' | 'login';
 
@@ -9,14 +23,39 @@ interface ClerkAuthBoxProps {
   onBack: () => void;
 }
 
+function formatClerkAuthError(err: unknown, fallback: string): string {
+  const obj = err as {
+    code?: string;
+    longMessage?: string;
+    message?: string;
+    errors?: Array<{ code?: string; longMessage?: string; message?: string }>;
+  } | null;
+
+  const first = obj?.errors?.[0] ?? obj;
+  if (first?.code === 'form_password_pwned') {
+    return (
+      first.longMessage ||
+      first.message ||
+      'Password has been found in an online data breach. Please choose a different password.'
+    );
+  }
+  return first?.longMessage || first?.message || fallback;
+}
+
 function ClerkAuthForms({ mode, onBack }: ClerkAuthBoxProps) {
   const { signIn, fetchStatus: signInFetchStatus } = useSignIn();
   const { signUp, fetchStatus: signUpFetchStatus } = useSignUp();
 
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [localSubmitting, setLocalSubmitting] = useState(false);
+
+  useEffect(() => {
+    setError('');
+    setShowPassword(false);
+  }, [mode]);
 
   const submitting =
     localSubmitting ||
@@ -51,9 +90,7 @@ function ClerkAuthForms({ mode, onBack }: ClerkAuthBoxProps) {
 
         if (signUpErr) {
           setError(
-            signUpErr.longMessage ||
-              signUpErr.message ||
-              'Could not create account. Please try again.'
+            formatClerkAuthError(signUpErr, 'Could not create account. Please try again.')
           );
           return;
         }
@@ -61,7 +98,7 @@ function ClerkAuthForms({ mode, onBack }: ClerkAuthBoxProps) {
         if (signUp.status === 'complete') {
           const { error: finErr } = await signUp.finalize();
           if (finErr) {
-            setError(finErr.longMessage || finErr.message || 'Could not activate session.');
+            setError(formatClerkAuthError(finErr, 'Could not activate session.'));
           }
           return;
         }
@@ -80,18 +117,14 @@ function ClerkAuthForms({ mode, onBack }: ClerkAuthBoxProps) {
         });
 
         if (signInErr) {
-          setError(
-            signInErr.longMessage ||
-              signInErr.message ||
-              'Invalid username or password.'
-          );
+          setError(formatClerkAuthError(signInErr, 'Invalid username or password.'));
           return;
         }
 
         if (signIn.status === 'complete') {
           const { error: finErr } = await signIn.finalize();
           if (finErr) {
-            setError(finErr.longMessage || finErr.message || 'Could not activate session.');
+            setError(formatClerkAuthError(finErr, 'Could not activate session.'));
           }
           return;
         }
@@ -99,18 +132,7 @@ function ClerkAuthForms({ mode, onBack }: ClerkAuthBoxProps) {
         setError('Could not complete login. Please check your username and password.');
       }
     } catch (err: unknown) {
-      const clerkErr = err as {
-        longMessage?: string;
-        message?: string;
-        errors?: Array<{ longMessage?: string; message?: string }>;
-      };
-      const msg =
-        clerkErr?.errors?.[0]?.longMessage ||
-        clerkErr?.errors?.[0]?.message ||
-        clerkErr?.longMessage ||
-        clerkErr?.message ||
-        'Authentication failed. Please try again.';
-      setError(msg);
+      setError(formatClerkAuthError(err, 'Authentication failed. Please try again.'));
     } finally {
       setLocalSubmitting(false);
     }
@@ -155,22 +177,68 @@ function ClerkAuthForms({ mode, onBack }: ClerkAuthBoxProps) {
       </div>
 
       <div className="field-group">
-        <label className="field-label" htmlFor="auth-password">
-          Password
-        </label>
-        <input
-          id="auth-password"
-          type="password"
-          autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
-          className="field-input"
-          placeholder="Enter your password"
-          value={password}
-          onChange={(e) => {
-            setPassword(e.target.value);
-            if (error) setError('');
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '8px',
+            marginBottom: '6px',
           }}
-          disabled={submitting}
-        />
+        >
+          <label className="field-label" htmlFor="auth-password" style={{ marginBottom: 0 }}>
+            Password
+          </label>
+          {mode === 'signup' && (
+            <button
+              type="button"
+              className="welcome-back-btn"
+              style={{ fontSize: '12px', color: 'var(--route)', padding: '2px 4px' }}
+              disabled={submitting}
+              onClick={() => {
+                setPassword(generateSuggestedPassword());
+                setShowPassword(true);
+                if (error) setError('');
+              }}
+            >
+              <Wand2 size={12} />
+              <span>Suggest password</span>
+            </button>
+          )}
+        </div>
+        <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+          <input
+            id="auth-password"
+            type={showPassword ? 'text' : 'password'}
+            autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
+            className="field-input"
+            placeholder="Enter your password"
+            style={{ paddingRight: '40px' }}
+            value={password}
+            onChange={(e) => {
+              setPassword(e.target.value);
+              if (error) setError('');
+            }}
+            disabled={submitting}
+          />
+          <button
+            type="button"
+            onClick={() => setShowPassword((s) => !s)}
+            aria-label={showPassword ? 'Hide password' : 'Show password'}
+            style={{
+              position: 'absolute',
+              right: '8px',
+              border: 'none',
+              background: 'transparent',
+              color: 'var(--ink-muted)',
+              padding: '4px',
+              display: 'inline-flex',
+              cursor: 'pointer',
+            }}
+          >
+            {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+          </button>
+        </div>
       </div>
 
       {error && (
