@@ -77,6 +77,7 @@ export function OrbitWheel({ onSelectFeature }: OrbitWheelProps) {
                   <button
                     type="button"
                     className="orbit-btn"
+                    data-sound="nav"
                     onClick={() => onSelectFeature(item.key)}
                     aria-label={item.label}
                   >
@@ -93,6 +94,7 @@ export function OrbitWheel({ onSelectFeature }: OrbitWheelProps) {
         {/* Center Bulletin Button */}
         <button
           type="button"
+          data-sound="nav"
           className="orbit-center-btn"
           onClick={() => onSelectFeature('bulletin')}
           aria-label="Bulletin"

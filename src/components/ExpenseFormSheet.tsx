@@ -14,6 +14,7 @@ import type {
   TripExpense,
 } from '../types/trip';
 import { getCrewIdentityColor } from '../utils/crewColors';
+import { playMoneySound } from '../utils/soundEffects';
 import {
   computeEqualSplitMinor,
   formatMinorCurrency,
@@ -418,6 +419,7 @@ export function ExpenseFormSheet({
       });
 
       setIsSaving(false);
+      playMoneySound();
       onSaved(saved);
     } catch (err: unknown) {
       const msg =
@@ -963,6 +965,7 @@ export function ExpenseFormSheet({
             type="submit"
             className="primary-btn"
             style={{ marginTop: 0 }}
+            data-sound="none"
             disabled={
               isSaving ||
               (scope === 'group' &&

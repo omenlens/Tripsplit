@@ -43,6 +43,8 @@ export function TripMainScreen({
   const [addMenuOpen, setAddMenuOpen] = useState(false);
   const [copiedType, setCopiedType] = useState<'code' | 'link' | null>(null);
   const [closeConfirmOpen, setCloseConfirmOpen] = useState(false);
+  const [isClosing, setIsClosing] = useState(false);
+  const [closeError, setCloseError] = useState('');
   const addMenuAreaRef = useRef<HTMLDivElement>(null);
   const viewerId = tripRepository.getCurrentViewerId();
   const currentUsername = tripRepository.getCurrentUsername();
@@ -360,11 +362,20 @@ export function TripMainScreen({
             <p style={{ margin: '0 0 14px', fontSize: '14px', color: 'var(--ink-muted)' }}>
               Closing the trip locks new joins and new group expenses, and opens the End-of-Trip Analysis and minimised settlement plan.
             </p>
+            {closeError && (
+              <div className="field-error" role="alert" style={{ marginBottom: '10px' }}>
+                {closeError}
+              </div>
+            )}
             <div style={{ display: 'flex', gap: '8px' }}>
               <button
                 type="button"
                 className="secondary-btn"
-                onClick={() => setCloseConfirmOpen(false)}
+                disabled={isClosing}
+                onClick={() => {
+                  setCloseConfirmOpen(false);
+                  setCloseError('');
+                }}
               >
                 Cancel
               </button>
@@ -372,15 +383,23 @@ export function TripMainScreen({
                 type="button"
                 className="primary-btn"
                 style={{ marginTop: 0 }}
+                disabled={isClosing}
                 onClick={() => {
-                  const res = tripRepository.closeTrip(trip.id, viewerId);
-                  setCloseConfirmOpen(false);
-                  if (!res.error) {
+                  void (async () => {
+                    setIsClosing(true);
+                    setCloseError('');
+                    const res = await tripRepository.closeTrip(trip.id, viewerId);
+                    setIsClosing(false);
+                    if (res.error) {
+                      setCloseError(res.error);
+                      return;
+                    }
+                    setCloseConfirmOpen(false);
                     onTripClosed?.();
-                  }
+                  })();
                 }}
               >
-                Close Trip
+                {isClosing ? 'Closing…' : 'Close Trip'}
               </button>
             </div>
           </div>

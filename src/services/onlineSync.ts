@@ -1,6 +1,7 @@
 import type { SupabaseClient, RealtimeChannel } from '@supabase/supabase-js';
 import type {
   CreateTripInput,
+  TravelLegMode,
   Trip,
   TripCrewMember,
   TripExpense,
@@ -9,6 +10,32 @@ import type {
   TripStop,
   TripTodoItem,
 } from '../types/trip';
+
+const END_MODE_META_ID = '__end_mode__';
+
+export function serializeStopsForDb(
+  stops: TripStop[] = [],
+  endMode?: TravelLegMode
+): TripStop[] {
+  const clean = stops.filter((s) => s.id !== END_MODE_META_ID);
+  if (endMode) {
+    return [...clean, { id: END_MODE_META_ID, name: '', mode: endMode }];
+  }
+  return clean;
+}
+
+export function deserializeStopsFromDb(rawStops: unknown): {
+  stops: TripStop[];
+  endMode?: TravelLegMode;
+} {
+  if (!Array.isArray(rawStops)) return { stops: [] };
+  const all = rawStops as TripStop[];
+  const meta = all.find((s) => s.id === END_MODE_META_ID);
+  return {
+    stops: all.filter((s) => s.id !== END_MODE_META_ID),
+    endMode: meta?.mode,
+  };
+}
 
 export interface OnlineSnapshot {
   trips: Trip[];
@@ -155,6 +182,7 @@ export async function fetchOnlineSnapshot(
 
   const trips: Trip[] = dbTrips.map((row) => {
     const activeCount = (crewByTrip[row.id] ?? []).filter((m) => !m.leftAt).length;
+    const { stops, endMode } = deserializeStopsFromDb(row.stops);
     return {
       id: row.id,
       name: row.name,
@@ -165,12 +193,13 @@ export async function fetchOnlineSnapshot(
       baseCurrency: row.base_currency,
       maxTravellers: row.max_travellers,
       currentTravellers: activeCount || 1,
-      status: 'active',
+      status: row.is_open === false ? 'completed' : 'active',
       joinCode: row.join_code,
       isOpen: row.is_open,
       adminUsername: row.admin_user_id,
       theme: 'generic',
-      stops: Array.isArray(row.stops) ? row.stops : [],
+      stops,
+      endMode,
       createdAt: row.created_at,
     };
   });

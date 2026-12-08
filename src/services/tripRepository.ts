@@ -5,7 +5,7 @@ import {
   PENDING_JOIN_TRIPS,
 } from '../data/mockTrips';
 import { formatMinorCurrency } from '../utils/currency';
-import type { OnlineSnapshot } from './onlineSync';
+import { serializeStopsForDb, type OnlineSnapshot } from './onlineSync';
 import type {
   CreateTripInput,
   JoinPreviewTrip,
@@ -1213,7 +1213,10 @@ export const tripRepository = {
     if (activeOnlineSupabase) {
       const { error } = await activeOnlineSupabase
         .from('trips')
-        .update({ stops: nextStops, updated_at: new Date().toISOString() })
+        .update({
+          stops: serializeStopsForDb(nextStops, trip.endMode),
+          updated_at: new Date().toISOString(),
+        })
         .eq('id', tripId);
       if (error) {
         throw new Error(error.message || 'Could not save new stop.');
@@ -1565,7 +1568,7 @@ export const tripRepository = {
         .update({
           start_location: updatedTrip.startLocation,
           end_location: updatedTrip.endLocation,
-          stops: updatedTrip.stops ?? [],
+          stops: serializeStopsForDb(updatedTrip.stops, updatedTrip.endMode),
           updated_at: new Date().toISOString(),
         })
         .eq('id', tripId);
@@ -1598,7 +1601,7 @@ export const tripRepository = {
       const { error } = await activeOnlineSupabase
         .from('trips')
         .update({
-          stops: updatedTrip.stops ?? [],
+          stops: serializeStopsForDb(updatedTrip.stops, updatedTrip.endMode),
           updated_at: new Date().toISOString(),
         })
         .eq('id', tripId);
@@ -1636,7 +1639,10 @@ export const tripRepository = {
     if (activeOnlineSupabase && updatedTrip) {
       const { error } = await activeOnlineSupabase
         .from('trips')
-        .update({ stops: updatedTrip.stops ?? [], updated_at: new Date().toISOString() })
+        .update({
+          stops: serializeStopsForDb(updatedTrip.stops, updatedTrip.endMode),
+          updated_at: new Date().toISOString(),
+        })
         .eq('id', tripId);
       if (error) {
         throw new Error(error.message || 'Could not update stop details.');
@@ -1659,7 +1665,10 @@ export const tripRepository = {
     if (activeOnlineSupabase && updatedTrip) {
       const { error } = await activeOnlineSupabase
         .from('trips')
-        .update({ stops: updatedTrip.stops ?? [], updated_at: new Date().toISOString() })
+        .update({
+          stops: serializeStopsForDb(updatedTrip.stops, updatedTrip.endMode),
+          updated_at: new Date().toISOString(),
+        })
         .eq('id', tripId);
       if (error) {
         throw new Error(error.message || 'Could not remove stop.');
@@ -1669,27 +1678,71 @@ export const tripRepository = {
     return updatedTrip;
   },
 
-  closeTrip(
+  async moveStop(
+    tripId: string,
+    stopId: string,
+    direction: 'up' | 'down'
+  ): Promise<Trip | null> {
+    const allTrips = safeReadJson<Trip[]>(STORAGE_KEYS.trips, []);
+    let changed = false;
+    const updatedTrips = allTrips.map((t) => {
+      if (t.id !== tripId) return t;
+      const list = [...(t.stops ?? [])];
+      const idx = list.findIndex((s) => s.id === stopId);
+      if (idx === -1) return t;
+      const swapIdx = direction === 'up' ? idx - 1 : idx + 1;
+      if (swapIdx < 0 || swapIdx >= list.length) return t;
+      const tmp = list[idx];
+      list[idx] = list[swapIdx];
+      list[swapIdx] = tmp;
+      changed = true;
+      return { ...t, stops: list };
+    });
+
+    const updatedTrip = updatedTrips.find((t) => t.id === tripId) ?? null;
+    if (!changed) return updatedTrip;
+
+    if (activeOnlineSupabase && updatedTrip) {
+      const { error } = await activeOnlineSupabase
+        .from('trips')
+        .update({
+          stops: serializeStopsForDb(updatedTrip.stops, updatedTrip.endMode),
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', tripId);
+      if (error) {
+        throw new Error(error.message || 'Could not reorder stops.');
+      }
+    }
+    safeWriteJson(STORAGE_KEYS.trips, updatedTrips);
+    return updatedTrip;
+  },
+
+  async closeTrip(
     tripId: string,
     actorViewerId: string = tripRepository.getCurrentViewerId()
-  ): { trip: Trip | null; error?: string } {
+  ): Promise<{ trip: Trip | null; error?: string }> {
     const trip = this.getTripById(tripId);
     if (!trip) return { trip: null, error: 'Trip not found.' };
     if (trip.adminUsername.toLowerCase() !== actorViewerId.toLowerCase()) {
       return { trip, error: 'Only the Trip Admin can close this trip.' };
     }
+
+    if (activeOnlineSupabase) {
+      const { error } = await activeOnlineSupabase
+        .from('trips')
+        .update({ is_open: false, updated_at: new Date().toISOString() })
+        .eq('id', tripId);
+      if (error) {
+        return { trip, error: error.message || 'Could not close trip on server.' };
+      }
+    }
+
     const allTrips = safeReadJson<Trip[]>(STORAGE_KEYS.trips, []);
     const updatedTrips = allTrips.map((t) =>
       t.id === tripId ? { ...t, status: 'completed' as const, isOpen: false } : t
     );
     safeWriteJson(STORAGE_KEYS.trips, updatedTrips);
-    const updated = updatedTrips.find((t) => t.id === tripId) ?? null;
-    if (activeOnlineSupabase && updated) {
-      void activeOnlineSupabase
-        .from('trips')
-        .update({ is_open: false, updated_at: new Date().toISOString() })
-        .eq('id', tripId);
-    }
-    return { trip: updated };
+    return { trip: updatedTrips.find((t) => t.id === tripId) ?? null };
   },
 };

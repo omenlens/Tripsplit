@@ -16,6 +16,7 @@ import type { Trip, TripCrewMember, TripExpense, TripSettlementPayment } from '.
 import { getCrewIdentityColor } from '../utils/crewColors';
 import { formatMinorCurrency, parseMajorToMinor } from '../utils/currency';
 import { computeSettlementSnapshot, computeTripAnalysis } from '../utils/settlement';
+import { playMoneySound } from '../utils/soundEffects';
 import { SettlementDonutChart, type DonutSegment } from './SettlementDonutChart';
 
 type SettlementSubView =
@@ -87,6 +88,8 @@ export function SettlementScreen({
     trip.status === 'completed' ? 'analysis' : 'overview'
   );
   const [closeConfirmOpen, setCloseConfirmOpen] = useState(false);
+  const [isClosing, setIsClosing] = useState(false);
+  const [closeError, setCloseError] = useState('');
   const [copiedSummary, setCopiedSummary] = useState(false);
   const [recordOpen, setRecordOpen] = useState(false);
   const [recordMode, setRecordMode] = useState<'full' | 'partial'>('full');
@@ -243,6 +246,7 @@ export function SettlementScreen({
     if (isSubmitting) return;
     setIsSubmitting(true);
     tripRepository.confirmSettlementPayment(trip.id, paymentId, viewerId);
+    playMoneySound();
     reloadData();
     setIsSubmitting(false);
   }
@@ -270,7 +274,7 @@ export function SettlementScreen({
 
     setRecordError('');
     setIsSubmitting(true);
-    tripRepository.recordSettlementPayment({
+    const recorded = tripRepository.recordSettlementPayment({
       tripId: trip.id,
       fromMemberId: fromMember.id,
       fromMemberName: fromMember.name,
@@ -279,6 +283,9 @@ export function SettlementScreen({
       amountMinor,
       createdByViewerId: viewerId,
     });
+    if (recorded) {
+      playMoneySound();
+    }
     setIsSubmitting(false);
     setRecordOpen(false);
     setPartialInput('');
@@ -1285,6 +1292,7 @@ export function SettlementScreen({
                 <button
                   type="button"
                   className="confirm-received-btn"
+                  data-sound="none"
                   onClick={() => handleConfirmReceipt(p.id)}
                 >
                   I received it
@@ -1522,11 +1530,20 @@ export function SettlementScreen({
             <p style={{ margin: '0 0 14px', fontSize: '14px', color: 'var(--ink-muted)' }}>
               Closing the trip locks new joins and new group expenses, and generates the final End-of-Trip Analysis and minimised settlement plan.
             </p>
+            {closeError && (
+              <div className="field-error" role="alert" style={{ marginBottom: '10px' }}>
+                {closeError}
+              </div>
+            )}
             <div style={{ display: 'flex', gap: '8px' }}>
               <button
                 type="button"
                 className="secondary-btn"
-                onClick={() => setCloseConfirmOpen(false)}
+                disabled={isClosing}
+                onClick={() => {
+                  setCloseConfirmOpen(false);
+                  setCloseError('');
+                }}
               >
                 Cancel
               </button>
@@ -1534,16 +1551,24 @@ export function SettlementScreen({
                 type="button"
                 className="primary-btn"
                 style={{ marginTop: 0 }}
+                disabled={isClosing}
                 onClick={() => {
-                  const res = tripRepository.closeTrip(trip.id, viewerId);
-                  setCloseConfirmOpen(false);
-                  if (!res.error) {
+                  void (async () => {
+                    setIsClosing(true);
+                    setCloseError('');
+                    const res = await tripRepository.closeTrip(trip.id, viewerId);
+                    setIsClosing(false);
+                    if (res.error) {
+                      setCloseError(res.error);
+                      return;
+                    }
+                    setCloseConfirmOpen(false);
                     setOverviewTab('analysis');
                     onTripClosed?.();
-                  }
+                  })();
                 }}
               >
-                Close Trip
+                {isClosing ? 'Closing…' : 'Close Trip'}
               </button>
             </div>
           </div>

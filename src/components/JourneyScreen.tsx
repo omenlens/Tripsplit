@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type PointerEvent } from 'react';
 import {
   AlertTriangle,
+  ArrowDown,
   ArrowLeft,
+  ArrowUp,
   Bike,
   Bus,
   Car,
@@ -1095,19 +1097,47 @@ export function JourneyScreen({
                     <span>Edit</span>
                   </button>
                   {item.node.role === 'Stop' && (
-                    <button
-                      type="button"
-                      className="exp-action-btn exp-action-btn--danger"
-                      onClick={() => {
-                        const stopId = item.node.targetKey;
-                        void runRouteSave(() => tripRepository.removeStop(trip.id, stopId));
-                      }}
-                      aria-label={`Remove stop ${item.node.name}`}
-                      title="Remove stop"
-                    >
-                      <Trash2 size={13} />
-                      <span>Remove</span>
-                    </button>
+                    <>
+                      <button
+                        type="button"
+                        className="exp-action-btn"
+                        disabled={(item.node.stopNumber ?? 1) <= 1}
+                        onClick={() => {
+                          const stopId = item.node.targetKey;
+                          void runRouteSave(() => tripRepository.moveStop(trip.id, stopId, 'up'));
+                        }}
+                        aria-label={`Move ${item.node.name} up`}
+                        title="Move up"
+                      >
+                        <ArrowUp size={13} />
+                      </button>
+                      <button
+                        type="button"
+                        className="exp-action-btn"
+                        disabled={(item.node.stopNumber ?? 1) >= (trip.stops?.length ?? 0)}
+                        onClick={() => {
+                          const stopId = item.node.targetKey;
+                          void runRouteSave(() => tripRepository.moveStop(trip.id, stopId, 'down'));
+                        }}
+                        aria-label={`Move ${item.node.name} down`}
+                        title="Move down"
+                      >
+                        <ArrowDown size={13} />
+                      </button>
+                      <button
+                        type="button"
+                        className="exp-action-btn exp-action-btn--danger"
+                        onClick={() => {
+                          const stopId = item.node.targetKey;
+                          void runRouteSave(() => tripRepository.removeStop(trip.id, stopId));
+                        }}
+                        aria-label={`Remove stop ${item.node.name}`}
+                        title="Remove stop"
+                      >
+                        <Trash2 size={13} />
+                        <span>Remove</span>
+                      </button>
+                    </>
                   )}
                 </div>
               </div>
