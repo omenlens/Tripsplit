@@ -1,0 +1,96 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 900" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#F6F0E7"/>
+      <stop offset="38%" stop-color="#F6E5D4"/>
+      <stop offset="66%" stop-color="#F1CFAF"/>
+      <stop offset="100%" stop-color="#E5BE9B"/>
+    </linearGradient>
+    <radialGradient id="sun" cx="0.26" cy="0.57" r="0.34">
+      <stop offset="0%" stop-color="#FFFDF8" stop-opacity="0.98"/>
+      <stop offset="22%" stop-color="#FFE4B5" stop-opacity="0.72"/>
+      <stop offset="65%" stop-color="#F1C392" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#F1C392" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="river" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#E6D2BE"/>
+      <stop offset="45%" stop-color="#DAC4B0"/>
+      <stop offset="100%" stop-color="#F6F0E7"/>
+    </linearGradient>
+    <linearGradient id="tajBody" x1="0" y1="0" x2="1" y2="0.2">
+      <stop offset="0%" stop-color="#FBF1E6"/>
+      <stop offset="55%" stop-color="#E8D5C3"/>
+      <stop offset="100%" stop-color="#D5BCAA"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="1200" height="900" fill="url(#sky)"/>
+  <rect width="1200" height="900" fill="url(#sun)"/>
+
+  <!-- Calm misty Yamuna river -->
+  <rect y="555" width="1200" height="345" fill="url(#river)"/>
+  <!-- Sun reflection -->
+  <ellipse cx="312" cy="680" rx="46" ry="105" fill="#FFF8E8" opacity="0.52"/>
+  <ellipse cx="312" cy="650" rx="14" ry="80" fill="#FFFFFF" opacity="0.65"/>
+
+  <!-- Soft distant tree haze -->
+  <path d="M0 548 Q80 518 160 540 Q260 510 350 542 Q430 520 510 546 L510 562 L0 562 Z" fill="#B89F8B" opacity="0.38"/>
+  <path d="M980 546 Q1060 518 1140 540 Q1175 528 1200 538 L1200 562 L980 562 Z" fill="#B89F8B" opacity="0.38"/>
+
+  <!-- Taj Mahal Plinth -->
+  <rect x="520" y="520" width="490" height="36" rx="2" fill="#C9AF9B" opacity="0.72"/>
+  <rect x="530" y="512" width="470" height="10" fill="#E8D6C5"/>
+
+  <!-- Left Outer Minaret -->
+  <g fill="url(#tajBody)" opacity="0.92">
+    <rect x="546" y="340" width="16" height="172"/>
+    <rect x="542" y="395" width="24" height="5" rx="2"/>
+    <rect x="543" y="445" width="22" height="5" rx="2"/>
+    <path d="M546 340 Q554 322 562 340 Z"/>
+    <line x1="554" y1="316" x2="554" y2="328" stroke="#C5AA96" stroke-width="2"/>
+  </g>
+  <!-- Left Inner Minaret -->
+  <g fill="url(#tajBody)" opacity="0.84">
+    <rect x="615" y="366" width="12" height="146"/>
+    <path d="M615 366 Q621 352 627 366 Z"/>
+  </g>
+  <!-- Right Inner Minaret -->
+  <g fill="url(#tajBody)" opacity="0.84">
+    <rect x="903" y="366" width="12" height="146"/>
+    <path d="M903 366 Q909 352 915 366 Z"/>
+  </g>
+  <!-- Right Outer Minaret -->
+  <g fill="url(#tajBody)" opacity="0.92">
+    <rect x="968" y="340" width="16" height="172"/>
+    <rect x="964" y="395" width="24" height="5" rx="2"/>
+    <rect x="965" y="445" width="22" height="5" rx="2"/>
+    <path d="M968 340 Q976 322 984 340 Z"/>
+    <line x1="976" y1="316" x2="976" y2="328" stroke="#C5AA96" stroke-width="2"/>
+  </g>
+
+  <!-- Main Mausoleum -->
+  <rect x="645" y="378" width="240" height="134" fill="url(#tajBody)"/>
+  <rect x="720" y="352" width="90" height="160" fill="#F5E6D8"/>
+  <path d="M735 512 L735 420 Q765 385 795 420 L795 512 Z" fill="#C9AF9A" opacity="0.58"/>
+  <path d="M666 512 L666 445 Q684 428 702 445 L702 512 Z" fill="#C9AF9A" opacity="0.45"/>
+  <path d="M828 512 L828 445 Q846 428 864 445 L864 512 Z" fill="#C9AF9A" opacity="0.45"/>
+
+  <!-- Main Onion Dome -->
+  <path d="M715 378 C710 322 728 282 765 256 C802 282 820 322 815 378 Z" fill="url(#tajBody)"/>
+  <rect x="717" y="362" width="96" height="16" fill="#E6D2BF"/>
+  <line x1="765" y1="226" x2="765" y2="258" stroke="#BFA28C" stroke-width="3"/>
+  <!-- Side Chhatris -->
+  <path d="M664 378 C662 355 672 342 684 335 C696 342 706 355 704 378 Z" fill="url(#tajBody)"/>
+  <path d="M826 378 C824 355 834 342 846 335 C858 342 868 355 866 378 Z" fill="url(#tajBody)"/>
+
+  <!-- Water reflection of Taj -->
+  <g opacity="0.2" transform="translate(0, 1110) scale(1, -0.82)">
+    <rect x="645" y="378" width="240" height="134" fill="#D5BCAA"/>
+    <path d="M715 378 C710 322 728 282 765 256 C802 282 820 322 815 378 Z" fill="#D5BCAA"/>
+    <rect x="546" y="340" width="16" height="172" fill="#D5BCAA"/>
+    <rect x="968" y="340" width="16" height="172" fill="#D5BCAA"/>
+  </g>
+
+  <!-- Soft morning mist -->
+  <ellipse cx="600" cy="565" rx="640" ry="42" fill="#F8F1E9" opacity="0.68"/>
+</svg>

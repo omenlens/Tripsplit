@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 900" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <linearGradient id="wadiSky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#F6F0E7"/>
+      <stop offset="45%" stop-color="#F5D3B3"/>
+      <stop offset="78%" stop-color="#EBB083"/>
+      <stop offset="100%" stop-color="#DF9564"/>
+    </linearGradient>
+    <radialGradient id="wadiSun" cx="0.72" cy="0.38" r="0.35">
+      <stop offset="0%" stop-color="#FFFDF3" stop-opacity="0.95"/>
+      <stop offset="30%" stop-color="#FFD8A8" stop-opacity="0.65"/>
+      <stop offset="100%" stop-color="#EBB083" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="sand1" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#D47E58"/>
+      <stop offset="100%" stop-color="#B95D3E"/>
+    </linearGradient>
+    <linearGradient id="sand2" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#C96D4B"/>
+      <stop offset="100%" stop-color="#F6F0E7"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="1200" height="900" fill="url(#wadiSky)"/>
+  <rect width="1200" height="900" fill="url(#wadiSun)"/>
+
+  <!-- Distant sandstone mesas -->
+  <path d="M0 510 L90 420 L210 420 L265 495 L380 495 L445 390 L615 390 L670 485 L840 485 L915 415 L1070 415 L1145 480 L1200 475 L1200 620 L0 620 Z" fill="#C98A6B" opacity="0.5"/>
+
+  <!-- Iconic Wadi Rum rock massif -->
+  <path d="M120 590 L165 410 L235 372 L335 376 L375 430 L420 590 Z" fill="#A3462E" opacity="0.68"/>
+  <path d="M740 595 L795 390 L880 355 L970 362 L1025 430 L1085 595 Z" fill="#8C3E2A" opacity="0.72"/>
+
+  <!-- Desert floor & sweeping dunes -->
+  <path d="M0 570 Q310 515 620 568 T1200 548 L1200 900 L0 900 Z" fill="url(#sand1)" opacity="0.82"/>
+  <path d="M0 645 Q380 585 760 650 T1200 630 L1200 900 L0 900 Z" fill="url(#sand2)" opacity="0.9"/>
+
+  <!-- Warm atmospheric mist -->
+  <ellipse cx="600" cy="585" rx="650" ry="50" fill="#F8E9D8" opacity="0.38"/>
+</svg>

@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 900" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <linearGradient id="dolSky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#F6F0E7"/>
+      <stop offset="48%" stop-color="#EFE2D0"/>
+      <stop offset="100%" stop-color="#DFCCB5"/>
+    </linearGradient>
+    <radialGradient id="dolSun" cx="0.24" cy="0.35" r="0.38">
+      <stop offset="0%" stop-color="#FFFDF7" stop-opacity="0.95"/>
+      <stop offset="45%" stop-color="#FCE4C4" stop-opacity="0.55"/>
+      <stop offset="100%" stop-color="#EFE2D0" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="ridge" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#536345"/>
+      <stop offset="100%" stop-color="#F6F0E7"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="1200" height="900" fill="url(#dolSky)"/>
+  <rect width="1200" height="900" fill="url(#dolSun)"/>
+
+  <!-- Distant jagged limestone peaks -->
+  <path d="M0 540 L150 385 L235 450 L355 295 L440 410 L535 260 L635 395 L750 285 L855 405 L975 315 L1115 445 L1200 390 L1200 660 L0 660 Z" fill="#C9B7A5" opacity="0.62"/>
+
+  <!-- Sunlit limestone spires -->
+  <path d="M355 295 L410 415 L370 545 L250 545 Z" fill="#EADCCF" opacity="0.85"/>
+  <path d="M535 260 L600 410 L545 555 L445 555 Z" fill="#F2E7DB" opacity="0.9"/>
+  <path d="M750 285 L815 420 L760 555 L650 555 Z" fill="#EADCCF" opacity="0.85"/>
+
+  <!-- Alpine valley mist -->
+  <ellipse cx="600" cy="545" rx="680" ry="62" fill="#F6F0E7" opacity="0.72"/>
+
+  <!-- Olive-green pine foothills -->
+  <path d="M0 595 Q280 535 580 585 T1200 565 L1200 900 L0 900 Z" fill="#6A7A5B" opacity="0.65"/>
+  <path d="M0 660 Q360 615 740 665 T1200 645 L1200 900 L0 900 Z" fill="url(#ridge)" opacity="0.85"/>
+</svg>

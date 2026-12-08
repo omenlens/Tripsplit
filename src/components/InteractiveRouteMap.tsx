@@ -1,0 +1,366 @@
+import { useEffect, useRef, useState, type PointerEvent } from 'react';
+import {
+  Bike,
+  Bus,
+  Car,
+  Flag,
+  Footprints,
+  MapPin,
+  Plane,
+  TrainFront,
+  X,
+} from 'lucide-react';
+import type { TravelLegMode, Trip } from '../types/trip';
+
+interface MapNode {
+  id: string;
+  name: string;
+  role: 'Start' | 'Stop' | 'Finish';
+  stopNumber?: number;
+  mode?: TravelLegMode;
+  note?: string;
+  x: number;
+  y: number;
+}
+
+function LegModeIcon({ mode }: { mode?: TravelLegMode }) {
+  switch (mode) {
+    case 'bus':
+      return <Bus size={15} />;
+    case 'train':
+      return <TrainFront size={15} />;
+    case 'plane':
+      return <Plane size={15} />;
+    case 'two-wheeler':
+      return <Bike size={15} />;
+    case 'walking':
+      return <Footprints size={15} />;
+    case 'car':
+    default:
+      return <Car size={15} />;
+  }
+}
+
+interface InteractiveRouteMapProps {
+  trip: Trip;
+}
+
+export function InteractiveRouteMap({ trip }: InteractiveRouteMapProps) {
+  const scrollerRef = useRef<HTMLDivElement>(null);
+  const dragRef = useRef<{ active: boolean; startX: number; scrollLeft: number; moved: boolean }>({
+    active: false,
+    startX: 0,
+    scrollLeft: 0,
+    moved: false,
+  });
+
+  const [selectedNode, setSelectedNode] = useState<MapNode | null>(null);
+  const prevStopIdsRef = useRef<string[]>((trip.stops ?? []).map((s) => s.id));
+  const [newlyAddedId, setNewlyAddedId] = useState<string | null>(null);
+
+  useEffect(() => {
+    const currentIds = (trip.stops ?? []).map((s) => s.id);
+    const added = currentIds.find((id) => !prevStopIdsRef.current.includes(id));
+    if (added) {
+      setNewlyAddedId(added);
+      const t = window.setTimeout(() => setNewlyAddedId(null), 1800);
+      prevStopIdsRef.current = currentIds;
+      return () => window.clearTimeout(t);
+    }
+    prevStopIdsRef.current = currentIds;
+  }, [trip.stops]);
+
+  const rawList: Array<{
+    id: string;
+    name: string;
+    role: 'Start' | 'Stop' | 'Finish';
+    stopNumber?: number;
+    mode?: TravelLegMode;
+    note?: string;
+  }> = [
+    { id: 'start', name: trip.startLocation, role: 'Start', note: 'Trip starting point' },
+    ...(trip.stops ?? []).map((s, idx) => ({
+      id: s.id,
+      name: s.name,
+      role: 'Stop' as const,
+      stopNumber: idx + 1,
+      mode: s.mode,
+      note: s.note,
+    })),
+    { id: 'finish', name: trip.endLocation, role: 'Finish', note: 'Final destination' },
+  ];
+
+  const count = rawList.length;
+  const stepX = count === 2 ? 226 : 134;
+  const padX = count === 2 ? 84 : 68;
+  const svgWidth = Math.max(390, padX * 2 + (count - 1) * stepX);
+  const svgHeight = 176;
+
+  // Wide winding zigzag for generous space around each pin & label
+  const yPattern = [68, 120, 60, 122];
+  const nodes: MapNode[] = rawList.map((item, idx) => ({
+    ...item,
+    x: padX + idx * stepX,
+    y: idx === count - 1 && count > 2 ? 116 : yPattern[idx % yPattern.length],
+  }));
+
+  let pathD = `M ${nodes[0].x} ${nodes[0].y}`;
+  for (let i = 0; i < nodes.length - 1; i++) {
+    const a = nodes[i];
+    const b = nodes[i + 1];
+    const midX = (a.x + b.x) / 2;
+    pathD += ` C ${midX} ${a.y}, ${midX} ${b.y}, ${b.x} ${b.y}`;
+  }
+
+  function handlePointerDown(e: PointerEvent<HTMLDivElement>) {
+    const el = scrollerRef.current;
+    if (!el) return;
+    dragRef.current = {
+      active: true,
+      startX: e.clientX,
+      scrollLeft: el.scrollLeft,
+      moved: false,
+    };
+  }
+
+  function handlePointerMove(e: PointerEvent<HTMLDivElement>) {
+    const el = scrollerRef.current;
+    if (!el || !dragRef.current.active) return;
+    const dx = e.clientX - dragRef.current.startX;
+    if (Math.abs(dx) > 4) {
+      dragRef.current.moved = true;
+    }
+    el.scrollLeft = dragRef.current.scrollLeft - dx;
+  }
+
+  function handlePointerUp() {
+    dragRef.current.active = false;
+  }
+
+  return (
+    <div className="route-map-wrapper">
+      <div
+        ref={scrollerRef}
+        className="route-map-scroller"
+        aria-label="Interactive route map, drag horizontally to pan"
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={handlePointerUp}
+        onPointerLeave={handlePointerUp}
+      >
+        <svg
+          width={svgWidth}
+          height={svgHeight}
+          viewBox={`0 0 ${svgWidth} ${svgHeight}`}
+          xmlns="http://www.w3.org/2000/svg"
+          style={{ display: 'block' }}
+        >
+          {/* Muted terrain washes & faint contour lines */}
+          <ellipse cx={svgWidth * 0.25} cy="128" rx="110" ry="36" fill="var(--route)" opacity="0.06" />
+          <ellipse cx={svgWidth * 0.72} cy="64" rx="120" ry="38" fill="var(--accent)" opacity="0.05" />
+          <path
+            d={`M0 28 Q ${svgWidth * 0.28} 10, ${svgWidth * 0.55} 34 T ${svgWidth} 20`}
+            stroke="var(--border-warm)"
+            strokeWidth="1"
+            fill="none"
+            opacity="0.65"
+          />
+          <path
+            d={`M0 144 Q ${svgWidth * 0.35} 162, ${svgWidth * 0.7} 138 T ${svgWidth} 154`}
+            stroke="var(--border-warm)"
+            strokeWidth="1"
+            fill="none"
+            opacity="0.65"
+          />
+
+          {/* Small travel-journal landscape details */}
+          <g transform={`translate(${nodes[0].x - 24}, ${nodes[0].y - 50})`} opacity="0.72">
+            <rect x="6" y="10" width="28" height="20" rx="3" fill="var(--border-warm)" />
+            <path d="M15 30 L15 18 Q20 13 25 18 L25 30 Z" fill="var(--bg-parchment)" />
+            <circle cx="4" cy="24" r="5" fill="var(--route)" opacity="0.65" />
+          </g>
+          <g
+            transform={`translate(${nodes[count - 1].x - 28}, ${nodes[count - 1].y + 18})`}
+            opacity="0.72"
+          >
+            <ellipse cx="28" cy="18" rx="24" ry="6" fill="var(--route)" opacity="0.22" />
+            <rect x="8" y="6" width="40" height="10" rx="2" fill="var(--border-warm)" />
+            <path d="M20 6 Q28 -4 36 6 Z" fill="var(--border-warm)" />
+          </g>
+
+          {/* Dashed Olive Route with gentle flow animation */}
+          <path
+            d={pathD}
+            className="route-map-dash"
+            stroke="var(--route)"
+            strokeWidth="3"
+            strokeLinecap="round"
+            fill="none"
+          />
+
+          {/* Unified Pins: Blue Start, Numbered Amber Stops, Teal Finish with Flag */}
+          {nodes.map((node) => {
+            const isSelected = selectedNode?.id === node.id;
+            const isNewlyAdded = node.id === newlyAddedId;
+            const labelText =
+              node.name.length > 14 ? `${node.name.slice(0, 13)}…` : node.name;
+            const displayLabel = node.role === 'Start' ? `Start · ${labelText}` : labelText;
+            const pillWidth = Math.max(62, displayLabel.length * 7.3 + 18);
+
+            const pinFill =
+              node.role === 'Start'
+                ? '#2563EB'
+                : node.role === 'Finish'
+                  ? '#0D9488'
+                  : '#D97706';
+
+            return (
+              <g
+                key={node.id}
+                transform={`translate(${node.x}, ${node.y})`}
+                role="button"
+                tabIndex={0}
+                aria-label={`${node.role}: ${node.name}`}
+                className={isNewlyAdded ? 'dest-pin-new' : undefined}
+                style={{ cursor: 'pointer' }}
+                onClick={() => {
+                  if (dragRef.current.moved) return;
+                  setSelectedNode((cur) => (cur?.id === node.id ? null : node));
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    setSelectedNode((cur) => (cur?.id === node.id ? null : node));
+                  }
+                }}
+              >
+                <circle cx="0" cy="-6" r="22" fill="transparent" />
+
+                {/* Teal Finish Flag */}
+                {node.role === 'Finish' && (
+                  <g transform="translate(11, -36)">
+                    <line
+                      x1="0"
+                      y1="0"
+                      x2="0"
+                      y2="24"
+                      stroke="#B88228"
+                      strokeWidth="2.1"
+                      strokeLinecap="round"
+                    />
+                    <circle cx="0" cy="-1.5" r="2.5" fill="#F2B738" />
+                    <path
+                      d="M1 0 C7 -2, 13 3, 20 1 L18 11 C11 13, 6 9, 1 11 Z"
+                      fill="#0D9488"
+                      stroke="#FFFFFF"
+                      strokeWidth="0.9"
+                    />
+                  </g>
+                )}
+
+                {(isSelected || isNewlyAdded) && (
+                  <circle cx="0" cy="-10" r="16" fill={pinFill} opacity="0.24" />
+                )}
+
+                <ellipse cx="0" cy="4.5" rx="6" ry="2" fill="rgba(41, 33, 29, 0.18)" />
+                <path
+                  d="M0 -22 C-6.4 -22 -11.5 -16.9 -11.5 -10.5 C-11.5 -2.5 0 4.5 0 4.5 C0 4.5 11.5 -2.5 11.5 -10.5 C11.5 -16.9 6.4 -22 0 -22 Z"
+                  fill={pinFill}
+                  stroke="#FFFFFF"
+                  strokeWidth="1.6"
+                />
+                {node.role === 'Stop' && node.stopNumber ? (
+                  <text
+                    x="0"
+                    y="-7.5"
+                    textAnchor="middle"
+                    fill="#FFFFFF"
+                    fontSize="10"
+                    fontWeight="700"
+                    fontFamily="Inter, sans-serif"
+                  >
+                    {node.stopNumber}
+                  </text>
+                ) : (
+                  <circle cx="0" cy="-10.5" r="3.6" fill="#FFFFFF" />
+                )}
+
+                {/* Solid Label Backing */}
+                <g transform={`translate(${-pillWidth / 2}, 9)`}>
+                  <rect
+                    width={pillWidth}
+                    height="22"
+                    rx="11"
+                    fill="var(--bg-card)"
+                    stroke={isSelected || isNewlyAdded ? pinFill : 'var(--border-warm)'}
+                    strokeWidth={isSelected || isNewlyAdded ? '1.6' : '1'}
+                  />
+                  <text
+                    x={pillWidth / 2}
+                    y="15"
+                    textAnchor="middle"
+                    fill="var(--ink)"
+                    fontSize="11.5"
+                    fontWeight="600"
+                    fontFamily="Inter, sans-serif"
+                  >
+                    {displayLabel}
+                  </text>
+                </g>
+              </g>
+            );
+          })}
+        </svg>
+      </div>
+
+      {selectedNode && (
+        <div className="stop-detail-bar" role="status">
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
+            {selectedNode.role === 'Finish' ? (
+              <Flag size={15} color="#0D9488" />
+            ) : (
+              <MapPin
+                size={15}
+                color={selectedNode.role === 'Start' ? '#2563EB' : '#D97706'}
+              />
+            )}
+            <span style={{ fontWeight: 600 }}>{selectedNode.name}</span>
+            <span style={{ color: 'var(--ink-muted)' }}>· {selectedNode.role}</span>
+            {selectedNode.mode && (
+              <span
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '4px',
+                  color: 'var(--route)',
+                }}
+              >
+                <LegModeIcon mode={selectedNode.mode} />
+              </span>
+            )}
+            {selectedNode.note && (
+              <span
+                style={{
+                  color: 'var(--ink-muted)',
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                — {selectedNode.note}
+              </span>
+            )}
+          </div>
+          <button
+            type="button"
+            aria-label="Close stop details"
+            onClick={() => setSelectedNode(null)}
+            style={{ padding: '4px', color: 'var(--ink-muted)' }}
+          >
+            <X size={15} />
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}

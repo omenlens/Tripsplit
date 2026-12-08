@@ -1,0 +1,63 @@
+import { Moon, Sun } from 'lucide-react';
+import { CURRENT_USER } from '../data/mockTrips';
+import type { ThemeMode } from '../types/trip';
+
+interface AppHeaderProps {
+  theme: ThemeMode;
+  onToggleTheme: () => void;
+}
+
+export function AppHeader({ theme, onToggleTheme }: AppHeaderProps) {
+  return (
+    <header className="app-header">
+      <div className="brand-mark" aria-label="Tripsplit">
+        <svg
+          width="32"
+          height="24"
+          viewBox="0 0 36 26"
+          fill="none"
+          xmlns="http://www.w3.org/2000/svg"
+          aria-hidden="true"
+        >
+          <path
+            d="M7 18C12 22 18 14 23 18C26.5 20.5 29 16 29 11"
+            stroke="var(--route)"
+            strokeWidth="1.5"
+            strokeDasharray="2.5 2.5"
+            strokeLinecap="round"
+          />
+          <path
+            d="M7 6.5C4.51 6.5 2.5 8.51 2.5 11C2.5 14.37 7 19.5 7 19.5C7 19.5 11.5 14.37 11.5 11C11.5 8.51 9.49 6.5 7 6.5Z"
+            fill="var(--route)"
+          />
+          <circle cx="7" cy="11" r="1.8" fill="var(--bg-page)" />
+          <path
+            d="M28.5 2.5C26.29 2.5 24.5 4.29 24.5 6.5C24.5 9.5 28.5 14 28.5 14C28.5 14 32.5 9.5 32.5 6.5C32.5 4.29 30.71 2.5 28.5 2.5Z"
+            fill="var(--route)"
+          />
+          <circle cx="28.5" cy="6.5" r="1.6" fill="var(--bg-page)" />
+        </svg>
+        <span>Tripsplit</span>
+      </div>
+
+      <div className="header-right-group">
+        <button
+          type="button"
+          className="theme-toggle-btn"
+          onClick={onToggleTheme}
+          aria-label={theme === 'dark' ? 'Switch to Light theme' : 'Switch to Dark theme'}
+          title={theme === 'dark' ? 'Light mode' : 'Dark mode'}
+        >
+          {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
+        </button>
+
+        <div className="user-pill" aria-label={`Signed in locally as @${CURRENT_USER.username}`}>
+          <span className="user-avatar" aria-hidden="true">
+            {CURRENT_USER.initial}
+          </span>
+          <span>@{CURRENT_USER.username}</span>
+        </div>
+      </div>
+    </header>
+  );
+}

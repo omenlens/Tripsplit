@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 900" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <linearGradient id="komSky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#F6F0E7"/>
+      <stop offset="48%" stop-color="#F5DFC2"/>
+      <stop offset="85%" stop-color="#EAD0AC"/>
+      <stop offset="100%" stop-color="#DFC49E"/>
+    </linearGradient>
+    <radialGradient id="komSun" cx="0.62" cy="0.44" r="0.32">
+      <stop offset="0%" stop-color="#FFFDF7" stop-opacity="0.95"/>
+      <stop offset="40%" stop-color="#FFE3B3" stop-opacity="0.6"/>
+      <stop offset="100%" stop-color="#EAD0AC" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="komSea" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#8FA89B"/>
+      <stop offset="48%" stop-color="#6F8C7E"/>
+      <stop offset="100%" stop-color="#F6F0E7"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="1200" height="900" fill="url(#komSky)"/>
+  <rect width="1200" height="900" fill="url(#komSun)"/>
+
+  <!-- Distant volcanic islands -->
+  <path d="M620 530 Q720 460 830 515 Q920 475 1040 530 Z" fill="#B59E88" opacity="0.55"/>
+
+  <!-- Calm turquoise-olive bay -->
+  <rect y="525" width="1200" height="375" fill="url(#komSea)"/>
+  <!-- Sun shimmer on bay -->
+  <ellipse cx="745" cy="605" rx="70" ry="18" fill="#FFF7DF" opacity="0.55"/>
+  <ellipse cx="745" cy="640" rx="45" ry="10" fill="#FFF7DF" opacity="0.4"/>
+
+  <!-- Curved golden-olive Komodo hills -->
+  <path d="M0 445 Q175 415 310 490 Q445 555 590 580 L590 660 L0 660 Z" fill="#7C7A52" opacity="0.82"/>
+  <path d="M0 540 Q210 515 410 595 Q540 645 690 675 L0 675 Z" fill="#536345" opacity="0.72"/>
+  <path d="M890 565 Q1040 495 1200 520 L1200 660 L850 660 Z" fill="#8C7B5C" opacity="0.75"/>
+
+  <!-- Soft ivory horizon mist -->
+  <ellipse cx="600" cy="725" rx="680" ry="70" fill="#F6F0E7" opacity="0.65"/>
+</svg>
