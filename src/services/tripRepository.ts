@@ -383,10 +383,12 @@ export const tripRepository = {
     if (!activeOnlineUserId) return;
     safeWriteJson(STORAGE_KEYS.trips, snapshot.trips);
     safeWriteJson(STORAGE_KEYS.crew, Object.values(snapshot.crewByTrip).flat());
-    safeWriteJson(
-      STORAGE_KEYS.expenses,
-      Object.values(snapshot.expensesByTrip).flat()
-    );
+    if (!snapshot.expensesError) {
+      safeWriteJson(
+        STORAGE_KEYS.expenses,
+        Object.values(snapshot.expensesByTrip).flat()
+      );
+    }
     safeWriteJson(
       STORAGE_KEYS.settlements,
       Object.values(snapshot.settlementsByTrip).flat()
@@ -1207,9 +1209,9 @@ export const tripRepository = {
       .sort((a, b) => new Date(b.occurredAt).getTime() - new Date(a.occurredAt).getTime());
   },
 
-  saveExpense(
+  async saveExpense(
     expense: Omit<TripExpense, 'id' | 'createdAt' | 'updatedAt'> & { id?: string }
-  ): TripExpense {
+  ): Promise<TripExpense> {
     const all = safeReadJson<TripExpense[]>(STORAGE_KEYS.expenses, []);
     const nowIso = new Date().toISOString();
 
@@ -1223,12 +1225,8 @@ export const tripRepository = {
           createdAt: existing.createdAt,
           updatedAt: nowIso,
         };
-        safeWriteJson(
-          STORAGE_KEYS.expenses,
-          all.map((e) => (e.id === existing.id ? updated : e))
-        );
         if (activeOnlineSupabase) {
-          void activeOnlineSupabase.from('trip_expenses').upsert({
+          const { error } = await activeOnlineSupabase.from('trip_expenses').upsert({
             id: updated.id,
             trip_id: updated.tripId,
             scope: updated.scope,
@@ -1236,7 +1234,14 @@ export const tripRepository = {
             payload: updated,
             updated_at: nowIso,
           });
+          if (error) {
+            throw new Error(error.message || 'Could not update expense in Supabase.');
+          }
         }
+        safeWriteJson(
+          STORAGE_KEYS.expenses,
+          all.map((e) => (e.id === existing.id ? updated : e))
+        );
         return updated;
       }
     }
@@ -1247,9 +1252,8 @@ export const tripRepository = {
       createdAt: nowIso,
       updatedAt: nowIso,
     };
-    safeWriteJson(STORAGE_KEYS.expenses, [created, ...all]);
     if (activeOnlineSupabase) {
-      void activeOnlineSupabase.from('trip_expenses').insert({
+      const { error } = await activeOnlineSupabase.from('trip_expenses').insert({
         id: created.id,
         trip_id: created.tripId,
         scope: created.scope,
@@ -1258,7 +1262,11 @@ export const tripRepository = {
         created_at: nowIso,
         updated_at: nowIso,
       });
+      if (error) {
+        throw new Error(error.message || 'Could not save expense to Supabase.');
+      }
     }
+    safeWriteJson(STORAGE_KEYS.expenses, [created, ...all]);
     return created;
   },
 

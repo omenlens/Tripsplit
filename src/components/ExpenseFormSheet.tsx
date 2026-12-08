@@ -306,7 +306,7 @@ export function ExpenseFormSheet({
     setStopName(val);
   }
 
-  function handleSubmit(e: FormEvent) {
+  async function handleSubmit(e: FormEvent) {
     e.preventDefault();
     if (isSaving) return;
 
@@ -372,52 +372,61 @@ export function ExpenseFormSheet({
         ? selectedPayers.map((p) => p.memberName).join(', ')
         : singlePayer?.name ?? `@${viewerId}`;
 
-    const saved = tripRepository.saveExpense({
-      id: editingExpense?.id,
-      tripId: trip.id,
-      scope,
-      ownerId: editingExpense?.ownerId ?? viewerId,
-      title: title.trim(),
-      amountMinor: totalMinor,
-      currency,
-      category,
-      occurredAt: occurredIso,
-      stopName: stopName || undefined,
-      note: note.trim() || undefined,
-      ...(scope === 'group'
-        ? isLend
-          ? {
-              upfrontFixed: false,
-              payerMode: 'single',
-              payerMemberId: fromMember?.id,
-              payerName: payerLabel,
-              lendDetails: {
-                fromMemberId: fromMember?.id ?? '',
-                fromMemberName: fromMember?.name ?? '',
-                toMemberId: toMember?.id ?? '',
-                toMemberName: toMember?.name ?? '',
-                fromAgreed: lendFromAgreed,
-                toAgreed: lendToAgreed,
-              },
-              splitMode: 'exact',
-              splitAmongMode: 'specific',
-              shares: lendShares,
-            }
-          : {
-              upfrontFixed,
-              payerMode,
-              payerMemberId: payerMode === 'single' ? singlePayer?.id : selectedPayers[0]?.memberId,
-              payerName: payerLabel,
-              payers: payerMode === 'multiple' ? selectedPayers : undefined,
-              splitMode,
-              splitAmongMode,
-              shares: computedShares,
-            }
-        : {}),
-    });
+    try {
+      const saved = await tripRepository.saveExpense({
+        id: editingExpense?.id,
+        tripId: trip.id,
+        scope,
+        ownerId: editingExpense?.ownerId ?? viewerId,
+        title: title.trim(),
+        amountMinor: totalMinor,
+        currency,
+        category,
+        occurredAt: occurredIso,
+        stopName: stopName || undefined,
+        note: note.trim() || undefined,
+        ...(scope === 'group'
+          ? isLend
+            ? {
+                upfrontFixed: false,
+                payerMode: 'single',
+                payerMemberId: fromMember?.id,
+                payerName: payerLabel,
+                lendDetails: {
+                  fromMemberId: fromMember?.id ?? '',
+                  fromMemberName: fromMember?.name ?? '',
+                  toMemberId: toMember?.id ?? '',
+                  toMemberName: toMember?.name ?? '',
+                  fromAgreed: lendFromAgreed,
+                  toAgreed: lendToAgreed,
+                },
+                splitMode: 'exact',
+                splitAmongMode: 'specific',
+                shares: lendShares,
+              }
+            : {
+                upfrontFixed,
+                payerMode,
+                payerMemberId: payerMode === 'single' ? singlePayer?.id : selectedPayers[0]?.memberId,
+                payerName: payerLabel,
+                payers: payerMode === 'multiple' ? selectedPayers : undefined,
+                splitMode,
+                splitAmongMode,
+                shares: computedShares,
+              }
+          : {}),
+      });
 
-    setIsSaving(false);
-    onSaved(saved);
+      setIsSaving(false);
+      onSaved(saved);
+    } catch (err: unknown) {
+      const msg =
+        err instanceof Error && err.message
+          ? err.message
+          : 'Could not save expense. Please try again.';
+      setError(msg);
+      setIsSaving(false);
+    }
   }
 
   const isTravelStop = stopName.startsWith('Travel: ');

@@ -14,6 +14,7 @@ export interface OnlineSnapshot {
   trips: Trip[];
   crewByTrip: Record<string, TripCrewMember[]>;
   expensesByTrip: Record<string, TripExpense[]>;
+  expensesError?: string;
   settlementsByTrip: Record<string, TripSettlementPayment[]>;
   noticesByTrip: Record<string, TripNotice[]>;
   todosByTrip: Record<string, TripTodoItem[]>;
@@ -164,10 +165,13 @@ export async function fetchOnlineSnapshot(
     };
   });
 
+  const expensesError = expensesRes.error ? expensesRes.error.message : undefined;
   const expensesByTrip: Record<string, TripExpense[]> = {};
-  for (const row of (expensesRes.data ?? []) as Array<{ trip_id: string; payload: TripExpense }>) {
-    if (!expensesByTrip[row.trip_id]) expensesByTrip[row.trip_id] = [];
-    expensesByTrip[row.trip_id].push(row.payload);
+  if (!expensesError) {
+    for (const row of (expensesRes.data ?? []) as Array<{ trip_id: string; payload: TripExpense }>) {
+      if (!expensesByTrip[row.trip_id]) expensesByTrip[row.trip_id] = [];
+      expensesByTrip[row.trip_id].push(row.payload);
+    }
   }
 
   const settlementsByTrip: Record<string, TripSettlementPayment[]> = {};
@@ -234,6 +238,7 @@ export async function fetchOnlineSnapshot(
     trips,
     crewByTrip,
     expensesByTrip,
+    expensesError,
     settlementsByTrip,
     noticesByTrip,
     todosByTrip,

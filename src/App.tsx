@@ -137,6 +137,7 @@ export function AppContent({
 
   // Undo remove toast
   const [removedTrip, setRemovedTrip] = useState<Trip | null>(null);
+  const [expensesLoadError, setExpensesLoadError] = useState<string>('');
 
   const supabaseClient = useMemo(() => {
     if (!isSignedIn || !getToken || !hasSupabaseConfig()) return null;
@@ -151,6 +152,11 @@ export function AppContent({
   const refreshOnlineData = useCallback(async () => {
     if (!supabaseClient || !onlineUserId) return;
     const snapshot = await fetchOnlineSnapshot(supabaseClient, onlineUserId);
+    if (snapshot.expensesError) {
+      setExpensesLoadError(`Failed to load expenses from server: ${snapshot.expensesError}`);
+    } else {
+      setExpensesLoadError('');
+    }
     tripRepository.hydrateOnlineSnapshot(snapshot);
     refreshTrips();
   }, [supabaseClient, onlineUserId, refreshTrips]);
@@ -380,6 +386,22 @@ export function AppContent({
             username={onlineUsername ?? undefined}
             onSignOut={isSignedIn ? onSignOut : undefined}
           />
+        )}
+
+        {expensesLoadError && (
+          <div
+            className="field-error"
+            role="alert"
+            style={{
+              margin: '8px 16px 0',
+              padding: '8px 12px',
+              borderRadius: '10px',
+              backgroundColor: 'rgba(180, 50, 40, 0.1)',
+              fontSize: '12.5px',
+            }}
+          >
+            {expensesLoadError}
+          </div>
         )}
 
         {clerkConfigured && !authLoaded ? (
