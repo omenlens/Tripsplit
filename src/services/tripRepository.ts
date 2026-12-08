@@ -1623,6 +1623,29 @@ export const tripRepository = {
     return updatedTrip;
   },
 
+  async removeStop(tripId: string, stopId: string): Promise<Trip | null> {
+    const allTrips = safeReadJson<Trip[]>(STORAGE_KEYS.trips, []);
+    const updatedTrips = allTrips.map((t) => {
+      if (t.id !== tripId) return t;
+      return {
+        ...t,
+        stops: (t.stops ?? []).filter((s) => s.id !== stopId),
+      };
+    });
+    const updatedTrip = updatedTrips.find((t) => t.id === tripId) ?? null;
+    if (activeOnlineSupabase && updatedTrip) {
+      const { error } = await activeOnlineSupabase
+        .from('trips')
+        .update({ stops: updatedTrip.stops ?? [], updated_at: new Date().toISOString() })
+        .eq('id', tripId);
+      if (error) {
+        throw new Error(error.message || 'Could not remove stop.');
+      }
+    }
+    safeWriteJson(STORAGE_KEYS.trips, updatedTrips);
+    return updatedTrip;
+  },
+
   closeTrip(
     tripId: string,
     actorViewerId: string = tripRepository.getCurrentViewerId()

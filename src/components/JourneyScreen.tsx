@@ -17,6 +17,7 @@ import {
   Plus,
   Search,
   TrainFront,
+  Trash2,
   X,
 } from 'lucide-react';
 import {
@@ -86,6 +87,52 @@ interface JourneyScreenProps {
   onBackToTrip: () => void;
   onOpenAddDestination: () => void;
   onTripUpdated: () => void;
+}
+
+function buildZigZagSvgPath(x1: number, y1: number, x2: number, y2: number): string {
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const dist = Math.hypot(dx, dy);
+  if (dist < 12) return `M ${x1} ${y1} L ${x2} ${y2}`;
+  const nx = -dy / dist;
+  const ny = dx / dist;
+  const segments = Math.max(4, Math.min(10, Math.round(dist / 18)));
+  const amp = 5;
+  let d = `M ${x1} ${y1}`;
+  for (let i = 1; i < segments; i++) {
+    const t = i / segments;
+    const sign = i % 2 === 1 ? 1 : -1;
+    const px = x1 + dx * t + nx * amp * sign;
+    const py = y1 + dy * t + ny * amp * sign;
+    d += ` L ${px.toFixed(1)} ${py.toFixed(1)}`;
+  }
+  d += ` L ${x2} ${y2}`;
+  return d;
+}
+
+function buildZigZagGeoPath(
+  p1: { lat: number; lng: number },
+  p2: { lat: number; lng: number }
+): Array<{ lat: number; lng: number }> {
+  const dLat = p2.lat - p1.lat;
+  const dLng = p2.lng - p1.lng;
+  const dist = Math.hypot(dLat, dLng);
+  if (dist < 0.001) return [p1, p2];
+  const nx = -dLng / dist;
+  const ny = dLat / dist;
+  const amp = Math.min(0.18, Math.max(0.02, dist * 0.06));
+  const steps = 6;
+  const pts: Array<{ lat: number; lng: number }> = [p1];
+  for (let i = 1; i < steps; i++) {
+    const t = i / steps;
+    const sign = i % 2 === 1 ? 1 : -1;
+    pts.push({
+      lat: p1.lat + dLat * t + nx * amp * sign,
+      lng: p1.lng + dLng * t + ny * amp * sign,
+    });
+  }
+  pts.push(p2);
+  return pts;
 }
 
 function computeStayDuration(arrival?: string, departure?: string): string | null {
@@ -287,14 +334,52 @@ export function JourneyScreen({
     const bounds = new g.maps.LatLngBounds();
     let anyPoint = false;
 
+    const geoByKey: Record<string, { lat: number; lng: number; resolved: boolean }> = {};
+    resolvedNodes.forEach((item, idx) => {
+      if (item.resolution.status === 'resolved' && item.resolution.bestMatch) {
+        geoByKey[item.node.targetKey] = {
+          lat: item.resolution.bestMatch.lat,
+          lng: item.resolution.bestMatch.lng,
+          resolved: true,
+        };
+      } else {
+        const prev = [...resolvedNodes.slice(0, idx)]
+          .reverse()
+          .find((r) => r.resolution.status === 'resolved' && r.resolution.bestMatch);
+        const next = resolvedNodes
+          .slice(idx + 1)
+          .find((r) => r.resolution.status === 'resolved' && r.resolution.bestMatch);
+        if (prev?.resolution.bestMatch && next?.resolution.bestMatch) {
+          geoByKey[item.node.targetKey] = {
+            lat: (prev.resolution.bestMatch.lat + next.resolution.bestMatch.lat) / 2 + 0.08,
+            lng: (prev.resolution.bestMatch.lng + next.resolution.bestMatch.lng) / 2,
+            resolved: false,
+          };
+        } else if (prev?.resolution.bestMatch) {
+          geoByKey[item.node.targetKey] = {
+            lat: prev.resolution.bestMatch.lat + 0.15,
+            lng: prev.resolution.bestMatch.lng + 0.15,
+            resolved: false,
+          };
+        } else if (next?.resolution.bestMatch) {
+          geoByKey[item.node.targetKey] = {
+            lat: next.resolution.bestMatch.lat - 0.15,
+            lng: next.resolution.bestMatch.lng - 0.15,
+            resolved: false,
+          };
+        }
+      }
+    });
+
     for (const item of resolvedNodes) {
-      if (item.resolution.status !== 'resolved' || !item.resolution.bestMatch) continue;
-      const pt = item.resolution.bestMatch;
+      const pt = geoByKey[item.node.targetKey];
+      if (!pt) continue;
       anyPoint = true;
       bounds.extend({ lat: pt.lat, lng: pt.lng });
 
-      const color =
-        item.node.role === 'Start'
+      const color = !pt.resolved
+        ? '#6B7280'
+        : item.node.role === 'Start'
           ? '#2563EB'
           : item.node.role === 'Finish'
             ? '#0D9488'
@@ -328,27 +413,42 @@ export function JourneyScreen({
       mapOverlaysRef.current.push(marker);
     }
 
-    for (const leg of legRoutes) {
-      if (!leg?.polyline || leg.polyline.length < 2) continue;
-      const poly = new g.maps.Polyline({
-        path: leg.polyline,
-        geodesic: leg.visualOnly,
-        strokeColor: leg.visualOnly ? '#6B7280' : '#2563EB',
-        strokeOpacity: leg.visualOnly ? 0 : 0.85,
-        strokeWeight: 3.5,
-        icons: leg.visualOnly
-          ? [
-              {
-                icon: { path: 'M 0,-1 0,1', strokeOpacity: 0.85, scale: 3 },
-                offset: '0',
-                repeat: '12px',
-              },
-            ]
-          : undefined,
-        map,
-      });
-      mapOverlaysRef.current.push(poly);
-    }
+    legRoutes.forEach((leg, idx) => {
+      const fromNode = resolvedNodes[idx];
+      const toNode = resolvedNodes[idx + 1];
+      if (!fromNode || !toNode) return;
+      const p1 = geoByKey[fromNode.node.targetKey];
+      const p2 = geoByKey[toNode.node.targetKey];
+
+      if (leg?.polyline && leg.polyline.length >= 2 && !leg.visualOnly) {
+        const poly = new g.maps.Polyline({
+          path: leg.polyline,
+          geodesic: false,
+          strokeColor: '#2563EB',
+          strokeOpacity: 0.85,
+          strokeWeight: 3.5,
+          map,
+        });
+        mapOverlaysRef.current.push(poly);
+      } else if (p1 && p2) {
+        const poly = new g.maps.Polyline({
+          path: buildZigZagGeoPath(p1, p2),
+          geodesic: true,
+          strokeColor: '#6B7280',
+          strokeOpacity: 0,
+          strokeWeight: 3.5,
+          icons: [
+            {
+              icon: { path: 'M 0,-1 0,1', strokeOpacity: 0.85, scale: 3 },
+              offset: '0',
+              repeat: '12px',
+            },
+          ],
+          map,
+        });
+        mapOverlaysRef.current.push(poly);
+      }
+    });
 
     if (anyPoint && !hasFittedRef.current) {
       map.fitBounds(bounds, 44);
@@ -379,13 +479,27 @@ export function JourneyScreen({
     setPan({ x: 0, y: 0 });
   }
 
-  // Offline SVG coordinate projection
+  // Offline / Schematic SVG coordinate projection (keeps ALL stops in order even when unmapped)
   const offlineProjected = useMemo(() => {
+    const out: Record<string, { x: number; y: number }> = {};
+    if (resolvedNodes.length === 0) return out;
+
     const pts = resolvedNodes
       .filter((r) => r.resolution.status === 'resolved' && r.resolution.bestMatch)
       .map((r) => r.resolution.bestMatch!);
 
-    if (pts.length === 0) return {};
+    if (pts.length === 0) {
+      const count = resolvedNodes.length;
+      const padX = 52;
+      const usableW = 356 - padX * 2;
+      const yPattern = [78, 134, 72, 138];
+      resolvedNodes.forEach((r, idx) => {
+        const x = count === 1 ? 178 : padX + (idx / (count - 1)) * usableW;
+        const y = idx === count - 1 && count > 2 ? 128 : yPattern[idx % yPattern.length];
+        out[r.node.targetKey] = { x, y };
+      });
+      return out;
+    }
 
     const minLat = Math.min(...pts.map((p) => p.lat));
     const maxLat = Math.max(...pts.map((p) => p.lat));
@@ -395,7 +509,6 @@ export function JourneyScreen({
     const latSpan = Math.max(0.5, maxLat - minLat);
     const lngSpan = Math.max(0.5, maxLng - minLng);
 
-    const out: Record<string, { x: number; y: number }> = {};
     for (const r of resolvedNodes) {
       if (r.resolution.status === 'resolved' && r.resolution.bestMatch) {
         const p = r.resolution.bestMatch;
@@ -404,6 +517,33 @@ export function JourneyScreen({
         out[r.node.targetKey] = { x, y };
       }
     }
+
+    resolvedNodes.forEach((r, idx) => {
+      if (out[r.node.targetKey]) return;
+      const prevNode = [...resolvedNodes.slice(0, idx)].reverse().find((n) => out[n.node.targetKey]);
+      const nextNode = resolvedNodes.slice(idx + 1).find((n) => out[n.node.targetKey]);
+      if (prevNode && nextNode) {
+        const p1 = out[prevNode.node.targetKey];
+        const p2 = out[nextNode.node.targetKey];
+        out[r.node.targetKey] = {
+          x: (p1.x + p2.x) / 2,
+          y: Math.max(36, Math.min(182, (p1.y + p2.y) / 2 - 22)),
+        };
+      } else if (prevNode) {
+        const p1 = out[prevNode.node.targetKey];
+        out[r.node.targetKey] = {
+          x: Math.min(312, p1.x + 48),
+          y: Math.max(38, p1.y - 24),
+        };
+      } else if (nextNode) {
+        const p2 = out[nextNode.node.targetKey];
+        out[r.node.targetKey] = {
+          x: Math.max(44, p2.x - 48),
+          y: Math.min(176, p2.y + 24),
+        };
+      }
+    });
+
     return out;
   }, [resolvedNodes]);
 
@@ -609,13 +749,16 @@ export function JourneyScreen({
 
       {/* Interactive Map Container */}
       <div className="journey-map-card">
-        {sdkFailed && !sdkReady && (
+        {((sdkFailed && !sdkReady) || !totalSummary.allComplete) && (
           <div className="journey-fallback-notice" role="status">
-            <strong>Route preview</strong> · Schematic itinerary
+            <strong>Route preview</strong> ·{' '}
+            {totalSummary.anyMapped
+              ? 'Dotted zig-zag legs are approximate (unmapped places)'
+              : 'Schematic itinerary'}
           </div>
         )}
 
-        {sdkReady ? (
+        {sdkReady && resolvedNodes.some((r) => r.resolution.status === 'resolved') ? (
           <div ref={mapContainerRef} className="journey-google-map" />
         ) : (
           <div
@@ -646,26 +789,54 @@ export function JourneyScreen({
                 <line x1="267" y1="0" x2="267" y2="220" />
               </g>
 
-              {/* Legs between adjacent RESOLVED stops only */}
+              {/* Legs: solid when mapped, dotted zig-zag ("Route preview") when unmapped */}
               {resolvedNodes.slice(0, -1).map((fromItem, idx) => {
                 const toItem = resolvedNodes[idx + 1];
                 const p1 = offlineProjected[fromItem.node.targetKey];
                 const p2 = offlineProjected[toItem.node.targetKey];
                 const leg = legRoutes[idx];
-                if (!p1 || !p2 || !leg) return null;
+                if (!p1 || !p2) return null;
+                const isMapped = Boolean(leg && leg.routed && !leg.visualOnly);
 
+                if (isMapped) {
+                  return (
+                    <line
+                      key={`jleg-${fromItem.node.targetKey}-${toItem.node.targetKey}`}
+                      x1={p1.x}
+                      y1={p1.y}
+                      x2={p2.x}
+                      y2={p2.y}
+                      stroke="#2563EB"
+                      strokeWidth="3"
+                      strokeLinecap="round"
+                    />
+                  );
+                }
+
+                const midX = (p1.x + p2.x) / 2;
+                const midY = (p1.y + p2.y) / 2;
                 return (
-                  <line
-                    key={`jleg-${fromItem.node.targetKey}-${toItem.node.targetKey}`}
-                    x1={p1.x}
-                    y1={p1.y}
-                    x2={p2.x}
-                    y2={p2.y}
-                    stroke={leg.visualOnly ? '#6B7280' : '#2563EB'}
-                    strokeWidth="3"
-                    strokeDasharray={leg.visualOnly ? '6 5' : undefined}
-                    strokeLinecap="round"
-                  />
+                  <g key={`jleg-${fromItem.node.targetKey}-${toItem.node.targetKey}`}>
+                    <path
+                      d={buildZigZagSvgPath(p1.x, p1.y, p2.x, p2.y)}
+                      fill="none"
+                      stroke="#6B7280"
+                      strokeWidth="2.4"
+                      strokeDasharray="4 4"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                    <text
+                      x={midX}
+                      y={midY - 8}
+                      textAnchor="middle"
+                      fill="var(--ink-muted)"
+                      fontSize="9"
+                      fontWeight="600"
+                    >
+                      Route preview
+                    </text>
+                  </g>
                 );
               })}
 
@@ -911,17 +1082,34 @@ export function JourneyScreen({
                   )}
                 </div>
 
-                <button
-                  type="button"
-                  className="exp-action-btn"
-                  onClick={() =>
-                    openEditLocation(item.node, item.resolution.candidates)
-                  }
-                  aria-label={`Edit ${item.node.name}`}
-                >
-                  <Pencil size={13} />
-                  <span>Edit</span>
-                </button>
+                <div style={{ display: 'flex', gap: '6px', flexShrink: 0 }}>
+                  <button
+                    type="button"
+                    className="exp-action-btn"
+                    onClick={() =>
+                      openEditLocation(item.node, item.resolution.candidates)
+                    }
+                    aria-label={`Edit ${item.node.name}`}
+                  >
+                    <Pencil size={13} />
+                    <span>Edit</span>
+                  </button>
+                  {item.node.role === 'Stop' && (
+                    <button
+                      type="button"
+                      className="exp-action-btn exp-action-btn--danger"
+                      onClick={() => {
+                        const stopId = item.node.targetKey;
+                        void runRouteSave(() => tripRepository.removeStop(trip.id, stopId));
+                      }}
+                      aria-label={`Remove stop ${item.node.name}`}
+                      title="Remove stop"
+                    >
+                      <Trash2 size={13} />
+                      <span>Remove</span>
+                    </button>
+                  )}
+                </div>
               </div>
 
               {nextItem && (
@@ -1127,25 +1315,41 @@ export function JourneyScreen({
                     onChange={(e) => setNoteDraft(e.target.value)}
                   />
                 </div>
-                <button
-                  type="button"
-                  className="primary-btn"
-                  style={{ marginTop: '2px' }}
-                  onClick={() => {
-                    const nodeKey = editingNode.targetKey;
-                    void runRouteSave(
-                      () =>
-                        tripRepository.updateStopDetails(trip.id, nodeKey, {
-                          arrivalTime: arrivalDraft,
-                          departureTime: departureDraft,
-                          note: noteDraft,
-                        }),
-                      () => setEditingNode(null)
-                    );
-                  }}
-                >
-                  Save stop details
-                </button>
+                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    className="primary-btn"
+                    style={{ marginTop: '2px', flex: 1 }}
+                    onClick={() => {
+                      const nodeKey = editingNode.targetKey;
+                      void runRouteSave(
+                        () =>
+                          tripRepository.updateStopDetails(trip.id, nodeKey, {
+                            arrivalTime: arrivalDraft,
+                            departureTime: departureDraft,
+                            note: noteDraft,
+                          }),
+                        () => setEditingNode(null)
+                      );
+                    }}
+                  >
+                    Save stop details
+                  </button>
+                  <button
+                    type="button"
+                    className="secondary-btn"
+                    style={{ marginTop: '2px', color: 'var(--accent)' }}
+                    onClick={() => {
+                      const nodeKey = editingNode.targetKey;
+                      void runRouteSave(
+                        () => tripRepository.removeStop(trip.id, nodeKey),
+                        () => setEditingNode(null)
+                      );
+                    }}
+                  >
+                    Remove stop
+                  </button>
+                </div>
               </div>
             )}
           </div>
