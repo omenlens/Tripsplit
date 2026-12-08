@@ -1,7 +1,7 @@
 -- Tripsplit Supabase Schema + RLS + Atomic RPCs for Clerk JWT Auth
--- Run this in Supabase SQL Editor.
+-- Initial install for a Supabase project with no TripSplit tables.
 
-create extension if not exists pgcrypto;
+begin;
 
 -- 1. Helper to read Clerk user ID from JWT (`sub` claim)
 create or replace function public.clerk_user_id()
@@ -368,7 +368,7 @@ begin
     id, trip_id, user_id, username, name, color_index,
     is_admin, is_account_member, joined_at, left_at, created_at
   ) values (
-    'mem-' || encode(gen_random_bytes(6), 'hex'),
+    'mem-' || pg_catalog.gen_random_uuid()::text,
     v_trip.id,
     v_uid,
     p_admin_username,
@@ -447,7 +447,7 @@ begin
 
   v_name := coalesce(nullif(trim(p_display_name), ''), '@' || ltrim(coalesce(p_username, 'traveller'), '@'));
 
-  if found then
+  if v_existing.id is not null then
     -- Re-joining after previously leaving
     update public.trip_members
     set name = v_name,
@@ -464,7 +464,7 @@ begin
       id, trip_id, user_id, username, name, color_index,
       is_admin, is_account_member, joined_at, left_at, created_at
     ) values (
-      'mem-' || encode(gen_random_bytes(6), 'hex'),
+      'mem-' || pg_catalog.gen_random_uuid()::text,
       v_trip.id,
       v_uid,
       p_username,
@@ -658,6 +658,22 @@ begin
 end;
 $$;
 
+-- Expose only operations the app's row-level policies allow.
+grant select, insert, update on public.profiles, public.trips,
+  public.trip_settlements, public.trip_notes to authenticated;
+grant select on public.trip_members to authenticated;
+grant select, insert, update, delete on public.trip_expenses, public.trip_todos to authenticated;
+grant select, insert, delete on public.trip_notices to authenticated;
+
+grant execute on function public.create_online_trip(
+  text, text, text, text, text, text, text, integer, text, text, jsonb
+) to authenticated;
+grant execute on function public.join_trip_by_code(text, text, text),
+  public.remove_trip_member(text, text),
+  public.leave_trip(text),
+  public.transfer_admin_and_leave(text, text),
+  public.confirm_settlement_side(text, text) to authenticated;
+
 -- 6. Enable Realtime
 alter publication supabase_realtime add table public.trips;
 alter publication supabase_realtime add table public.trip_members;
@@ -665,3 +681,7 @@ alter publication supabase_realtime add table public.trip_expenses;
 alter publication supabase_realtime add table public.trip_settlements;
 alter publication supabase_realtime add table public.trip_notices;
 alter publication supabase_realtime add table public.trip_todos;
+
+notify pgrst, 'reload schema';
+
+commit;
