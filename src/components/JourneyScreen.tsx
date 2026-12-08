@@ -141,6 +141,8 @@ export function JourneyScreen({
   const [noteDraft, setNoteDraft] = useState('');
   const [candidates, setCandidates] = useState<PlaceCandidate[]>([]);
   const [searchingPlaces, setSearchingPlaces] = useState(false);
+  const [routeSaveState, setRouteSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
+  const [routeRetryFn, setRouteRetryFn] = useState<(() => Promise<void>) | null>(null);
 
   // Build ordered itinerary nodes
   const itineraryNodes: ItineraryNode[] = useMemo(() => {
@@ -471,18 +473,37 @@ export function JourneyScreen({
     setSearchingPlaces(false);
   }
 
+  async function runRouteSave(action: () => Promise<Trip | null>, onSuccess?: () => void) {
+    setRouteSaveState('saving');
+    try {
+      await action();
+      setRouteSaveState('saved');
+      setRouteRetryFn(null);
+      onSuccess?.();
+      onTripUpdated();
+    } catch {
+      setRouteSaveState('error');
+      setRouteRetryFn(() => () => runRouteSave(action, onSuccess));
+    }
+  }
+
   function handleSelectCandidate(candidate: PlaceCandidate) {
     if (!editingNode) return;
-    tripRepository.updateTripLocation(trip.id, editingNode.targetKey, {
-      name: candidate.name,
-      placeId: candidate.placeId,
-      formattedAddress: candidate.formattedAddress,
-      lat: candidate.lat,
-      lng: candidate.lng,
-    });
-    setEditingNode(null);
-    setCandidates([]);
-    onTripUpdated();
+    const node = editingNode;
+    void runRouteSave(
+      () =>
+        tripRepository.updateTripLocation(trip.id, node.targetKey, {
+          name: candidate.name,
+          placeId: candidate.placeId,
+          formattedAddress: candidate.formattedAddress,
+          lat: candidate.lat,
+          lng: candidate.lng,
+        }),
+      () => {
+        setEditingNode(null);
+        setCandidates([]);
+      }
+    );
   }
 
   function handlePointerDown(e: PointerEvent<HTMLDivElement>) {
@@ -532,9 +553,32 @@ export function JourneyScreen({
       </div>
 
       <div className="journey-title-row">
-        <h1 className="page-title-serif" style={{ margin: 0 }}>
-          Journey
-        </h1>
+        <div style={{ display: 'flex', alignItems: 'baseline', gap: '10px' }}>
+          <h1 className="page-title-serif" style={{ margin: 0 }}>
+            Journey
+          </h1>
+          {routeSaveState === 'saving' && (
+            <span className="saved-status" role="status" style={{ opacity: 0.75 }}>
+              Saving…
+            </span>
+          )}
+          {routeSaveState === 'saved' && (
+            <span className="saved-status" role="status">
+              <Check size={13} />
+              <span>Saved</span>
+            </span>
+          )}
+          {routeSaveState === 'error' && routeRetryFn && (
+            <button
+              type="button"
+              className="saved-status"
+              style={{ border: 'none', background: 'transparent', color: 'var(--accent)', cursor: 'pointer', fontWeight: 600 }}
+              onClick={() => void routeRetryFn()}
+            >
+              Couldn’t save · Retry
+            </button>
+          )}
+        </div>
         <button
           type="button"
           className="journey-add-dest-btn"
@@ -889,14 +933,14 @@ export function JourneyScreen({
                       className="journey-mode-select"
                       value={nextItem.node.modeToHere ?? 'car'}
                       onChange={(e) => {
-                        tripRepository.updateLegTravelMode(
-                          trip.id,
+                        const targetKey =
                           nextItem.node.targetKey === 'finish'
                             ? 'finish'
-                            : nextItem.node.targetKey,
-                          e.target.value as TravelLegMode
+                            : nextItem.node.targetKey;
+                        const mode = e.target.value as TravelLegMode;
+                        void runRouteSave(() =>
+                          tripRepository.updateLegTravelMode(trip.id, targetKey, mode)
                         );
-                        onTripUpdated();
                       }}
                     >
                       {TRAVEL_MODES.map((m) => (
@@ -1088,13 +1132,16 @@ export function JourneyScreen({
                   className="primary-btn"
                   style={{ marginTop: '2px' }}
                   onClick={() => {
-                    tripRepository.updateStopDetails(trip.id, editingNode.targetKey, {
-                      arrivalTime: arrivalDraft,
-                      departureTime: departureDraft,
-                      note: noteDraft,
-                    });
-                    setEditingNode(null);
-                    onTripUpdated();
+                    const nodeKey = editingNode.targetKey;
+                    void runRouteSave(
+                      () =>
+                        tripRepository.updateStopDetails(trip.id, nodeKey, {
+                          arrivalTime: arrivalDraft,
+                          departureTime: departureDraft,
+                          note: noteDraft,
+                        }),
+                      () => setEditingNode(null)
+                    );
                   }}
                 >
                   Save stop details

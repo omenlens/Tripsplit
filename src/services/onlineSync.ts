@@ -12,13 +12,19 @@ import type {
 
 export interface OnlineSnapshot {
   trips: Trip[];
+  tripsError?: string;
   crewByTrip: Record<string, TripCrewMember[]>;
+  membersError?: string;
   expensesByTrip: Record<string, TripExpense[]>;
   expensesError?: string;
   settlementsByTrip: Record<string, TripSettlementPayment[]>;
+  settlementsError?: string;
   noticesByTrip: Record<string, TripNotice[]>;
+  noticesError?: string;
   todosByTrip: Record<string, TripTodoItem[]>;
+  todosError?: string;
   notesByKey: Record<string, string>;
+  notesError?: string;
 }
 
 interface DbTripRow {
@@ -88,6 +94,7 @@ export async function fetchOnlineSnapshot(
   if (tripsErr || !tripsData) {
     return {
       trips: [],
+      tripsError: tripsErr?.message ?? 'Could not load trips.',
       crewByTrip: {},
       expensesByTrip: {},
       settlementsByTrip: {},
@@ -126,21 +133,24 @@ export async function fetchOnlineSnapshot(
       supabase.from('trip_notes').select('*').in('trip_id', tripIds).eq('user_id', userId),
     ]);
 
+  const membersError = membersRes.error ? membersRes.error.message : undefined;
   const crewByTrip: Record<string, TripCrewMember[]> = {};
-  for (const row of (membersRes.data ?? []) as DbMemberRow[]) {
-    if (!crewByTrip[row.trip_id]) crewByTrip[row.trip_id] = [];
-    crewByTrip[row.trip_id].push({
-      id: row.id,
-      tripId: row.trip_id,
-      userId: row.user_id,
-      name: row.name,
-      colorIndex: row.color_index,
-      isAdmin: row.is_admin,
-      isAccountMember: row.is_account_member,
-      joinedAt: row.joined_at,
-      leftAt: row.left_at ?? undefined,
-      createdAt: row.created_at,
-    });
+  if (!membersError) {
+    for (const row of (membersRes.data ?? []) as DbMemberRow[]) {
+      if (!crewByTrip[row.trip_id]) crewByTrip[row.trip_id] = [];
+      crewByTrip[row.trip_id].push({
+        id: row.id,
+        tripId: row.trip_id,
+        userId: row.user_id,
+        name: row.name,
+        colorIndex: row.color_index,
+        isAdmin: row.is_admin,
+        isAccountMember: row.is_account_member,
+        joinedAt: row.joined_at,
+        leftAt: row.left_at ?? undefined,
+        createdAt: row.created_at,
+      });
+    }
   }
 
   const trips: Trip[] = dbTrips.map((row) => {
@@ -174,75 +184,92 @@ export async function fetchOnlineSnapshot(
     }
   }
 
+  const settlementsError = settlementsRes.error ? settlementsRes.error.message : undefined;
   const settlementsByTrip: Record<string, TripSettlementPayment[]> = {};
-  for (const row of (settlementsRes.data ?? []) as Array<{
-    trip_id: string;
-    from_confirmed: boolean;
-    to_confirmed: boolean;
-    payload: TripSettlementPayment;
-  }>) {
-    if (!settlementsByTrip[row.trip_id]) settlementsByTrip[row.trip_id] = [];
-    settlementsByTrip[row.trip_id].push({
-      ...row.payload,
-      fromConfirmed: row.from_confirmed,
-      toConfirmed: row.to_confirmed,
-    });
+  if (!settlementsError) {
+    for (const row of (settlementsRes.data ?? []) as Array<{
+      trip_id: string;
+      from_confirmed: boolean;
+      to_confirmed: boolean;
+      payload: TripSettlementPayment;
+    }>) {
+      if (!settlementsByTrip[row.trip_id]) settlementsByTrip[row.trip_id] = [];
+      settlementsByTrip[row.trip_id].push({
+        ...row.payload,
+        fromConfirmed: row.from_confirmed,
+        toConfirmed: row.to_confirmed,
+      });
+    }
   }
 
+  const noticesError = noticesRes.error ? noticesRes.error.message : undefined;
   const noticesByTrip: Record<string, TripNotice[]> = {};
-  for (const row of (noticesRes.data ?? []) as Array<{
-    id: string;
-    trip_id: string;
-    author_id: string;
-    body: string;
-    created_at: string;
-  }>) {
-    if (!noticesByTrip[row.trip_id]) noticesByTrip[row.trip_id] = [];
-    noticesByTrip[row.trip_id].push({
-      id: row.id,
-      tripId: row.trip_id,
-      authorId: row.author_id,
-      body: row.body,
-      createdAt: row.created_at,
-    });
+  if (!noticesError) {
+    for (const row of (noticesRes.data ?? []) as Array<{
+      id: string;
+      trip_id: string;
+      author_id: string;
+      body: string;
+      created_at: string;
+    }>) {
+      if (!noticesByTrip[row.trip_id]) noticesByTrip[row.trip_id] = [];
+      noticesByTrip[row.trip_id].push({
+        id: row.id,
+        tripId: row.trip_id,
+        authorId: row.author_id,
+        body: row.body,
+        createdAt: row.created_at,
+      });
+    }
   }
 
+  const todosError = todosRes.error ? todosRes.error.message : undefined;
   const todosByTrip: Record<string, TripTodoItem[]> = {};
-  for (const row of (todosRes.data ?? []) as Array<{
-    id: string;
-    trip_id: string;
-    text: string;
-    completed: boolean;
-    created_at: string;
-  }>) {
-    if (!todosByTrip[row.trip_id]) todosByTrip[row.trip_id] = [];
-    todosByTrip[row.trip_id].push({
-      id: row.id,
-      tripId: row.trip_id,
-      text: row.text,
-      completed: row.completed,
-      createdAt: row.created_at,
-    });
+  if (!todosError) {
+    for (const row of (todosRes.data ?? []) as Array<{
+      id: string;
+      trip_id: string;
+      text: string;
+      completed: boolean;
+      created_at: string;
+    }>) {
+      if (!todosByTrip[row.trip_id]) todosByTrip[row.trip_id] = [];
+      todosByTrip[row.trip_id].push({
+        id: row.id,
+        tripId: row.trip_id,
+        text: row.text,
+        completed: row.completed,
+        createdAt: row.created_at,
+      });
+    }
   }
 
+  const notesError = notesRes.error ? notesRes.error.message : undefined;
   const notesByKey: Record<string, string> = {};
-  for (const row of (notesRes.data ?? []) as Array<{
-    trip_id: string;
-    user_id: string;
-    content: string;
-  }>) {
-    notesByKey[`${row.trip_id}:${row.user_id}`] = row.content;
+  if (!notesError) {
+    for (const row of (notesRes.data ?? []) as Array<{
+      trip_id: string;
+      user_id: string;
+      content: string;
+    }>) {
+      notesByKey[`${row.trip_id}:${row.user_id}`] = row.content;
+    }
   }
 
   return {
     trips,
     crewByTrip,
+    membersError,
     expensesByTrip,
     expensesError,
     settlementsByTrip,
+    settlementsError,
     noticesByTrip,
+    noticesError,
     todosByTrip,
+    todosError,
     notesByKey,
+    notesError,
   };
 }
 
@@ -252,10 +279,8 @@ export async function createOnlineTripRpc(
   adminUsername: string
 ): Promise<{ trip: Trip | null; error?: string }> {
   const tripId = `trip-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
-  const stops: TripStop[] = [
-    { id: `stop-${Date.now()}-1`, name: input.startLocation.trim() },
-    { id: `stop-${Date.now()}-2`, name: input.endLocation.trim(), mode: 'car' },
-  ];
+  // Start every new trip with zero intermediate stops (only start & end locations)
+  const stops: TripStop[] = [];
 
   const { data, error } = await supabase.rpc('create_online_trip', {
     p_id: tripId,

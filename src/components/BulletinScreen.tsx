@@ -54,6 +54,7 @@ export function BulletinScreen({
     tripRepository.getNotices(trip.id)
   );
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [deleteErrorId, setDeleteErrorId] = useState<string | null>(null);
 
   const feedRef = useRef<HTMLDivElement>(null);
   const prevCountRef = useRef(notices.length);
@@ -88,10 +89,15 @@ export function BulletinScreen({
     wasNearBottomRef.current = distanceFromBottom < 48;
   }
 
-  function handleConfirmDelete(noticeId: string) {
-    const next = tripRepository.deleteNotice(trip.id, noticeId, viewerId);
-    setNotices(next);
-    setConfirmDeleteId(null);
+  async function handleConfirmDelete(noticeId: string) {
+    try {
+      const next = await tripRepository.deleteNotice(trip.id, noticeId, viewerId);
+      setNotices(next);
+      setConfirmDeleteId(null);
+      setDeleteErrorId(null);
+    } catch {
+      setDeleteErrorId(noticeId);
+    }
   }
 
   return (
@@ -118,6 +124,20 @@ export function BulletinScreen({
       <h1 className="page-title-serif" style={{ margin: '0 0 12px' }}>
         Bulletin
       </h1>
+
+      {deleteErrorId && (
+        <div className="field-error" role="alert" style={{ marginBottom: '10px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <span>Couldn’t save</span>
+          <button
+            type="button"
+            className="back-btn"
+            style={{ minHeight: '26px', padding: '2px 8px', fontSize: '12px' }}
+            onClick={() => void handleConfirmDelete(deleteErrorId)}
+          >
+            Retry
+          </button>
+        </div>
+      )}
 
       {notices.length === 0 ? (
         <div className="form-card" style={{ textAlign: 'center', padding: '28px 18px' }}>

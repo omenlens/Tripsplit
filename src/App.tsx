@@ -152,8 +152,15 @@ export function AppContent({
   const refreshOnlineData = useCallback(async () => {
     if (!supabaseClient || !onlineUserId) return;
     const snapshot = await fetchOnlineSnapshot(supabaseClient, onlineUserId);
-    if (snapshot.expensesError) {
-      setExpensesLoadError(`Failed to load expenses from server: ${snapshot.expensesError}`);
+    const firstErr =
+      snapshot.tripsError ||
+      snapshot.membersError ||
+      snapshot.expensesError ||
+      snapshot.noticesError ||
+      snapshot.todosError ||
+      snapshot.notesError;
+    if (firstErr) {
+      setExpensesLoadError(`Failed to reload some trip data from server: ${firstErr}`);
     } else {
       setExpensesLoadError('');
     }

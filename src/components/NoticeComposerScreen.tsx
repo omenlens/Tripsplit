@@ -17,12 +17,26 @@ export function NoticeComposerScreen({
   onPublished,
 }: NoticeComposerScreenProps) {
   const [body, setBody] = useState('');
+  const [isSaving, setIsSaving] = useState(false);
+  const [saveError, setSaveError] = useState(false);
+
+  async function publishNow() {
+    if (!body.trim() || isSaving) return;
+    setIsSaving(true);
+    setSaveError(false);
+    try {
+      await tripRepository.publishNotice(trip.id, body);
+      setIsSaving(false);
+      onPublished();
+    } catch {
+      setIsSaving(false);
+      setSaveError(true);
+    }
+  }
 
   function handleSubmit(e: FormEvent) {
     e.preventDefault();
-    if (!body.trim()) return;
-    tripRepository.publishNotice(trip.id, body);
-    onPublished();
+    void publishNow();
   }
 
   return (
@@ -53,14 +67,32 @@ export function NoticeComposerScreen({
             rows={5}
             placeholder="Share meeting times, hotel check-in details, or route updates…"
             value={body}
-            onChange={(e) => setBody(e.target.value)}
+            onChange={(e) => {
+              setBody(e.target.value);
+              if (saveError) setSaveError(false);
+            }}
+            disabled={isSaving}
             autoFocus
           />
         </div>
 
-        <button type="submit" className="primary-btn" disabled={!body.trim()}>
+        {saveError && (
+          <div className="field-error" role="alert" style={{ marginBottom: '10px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <span>Couldn’t save</span>
+            <button
+              type="button"
+              className="back-btn"
+              style={{ minHeight: '26px', padding: '2px 8px', fontSize: '12px' }}
+              onClick={() => void publishNow()}
+            >
+              Retry
+            </button>
+          </div>
+        )}
+
+        <button type="submit" className="primary-btn" disabled={!body.trim() || isSaving}>
           <Megaphone size={17} />
-          <span>Publish notice</span>
+          <span>{isSaving ? 'Saving…' : 'Publish notice'}</span>
         </button>
       </form>
     </section>

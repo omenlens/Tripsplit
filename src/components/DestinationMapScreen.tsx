@@ -27,6 +27,8 @@ export function DestinationMapScreen({
   const [selectedSegment, setSelectedSegment] = useState<number | null>(null);
   const [stopDraft, setStopDraft] = useState('');
   const [showHint, setShowHint] = useState(true);
+  const [isSavingStop, setIsSavingStop] = useState(false);
+  const [saveStatus, setSaveStatus] = useState<'idle' | 'saved' | 'error'>('idle');
   const [highlightedStopId, setHighlightedStopId] = useState<string | null>(null);
 
   const scrollerRef = useRef<HTMLDivElement>(null);
@@ -81,26 +83,44 @@ export function DestinationMapScreen({
     setShowHint(false);
     setSelectedSegment(segIdx);
     setStopDraft('');
+    setSaveStatus('idle');
     window.setTimeout(() => inputRef.current?.focus(), 40);
   }
 
-  function handleInsertSubmit(e: FormEvent) {
-    e.preventDefault();
-    if (selectedSegment === null || !stopDraft.trim()) return;
+  async function saveStopInsertion() {
+    if (selectedSegment === null || !stopDraft.trim() || isSavingStop) return;
 
     if (scrollerRef.current) {
       preservedScrollRef.current = scrollerRef.current.scrollTop;
     }
 
-    const result = tripRepository.insertStopAtSegment(trip.id, selectedSegment, stopDraft);
-    setSelectedSegment(null);
-    setStopDraft('');
+    setIsSavingStop(true);
+    setSaveStatus('idle');
+    try {
+      const result = await tripRepository.insertStopAtSegment(
+        trip.id,
+        selectedSegment,
+        stopDraft
+      );
+      setIsSavingStop(false);
+      setSelectedSegment(null);
+      setStopDraft('');
+      setSaveStatus('saved');
 
-    if (result.trip) {
-      setHighlightedStopId(result.insertedStopId ?? null);
-      onTripUpdated(result.trip);
-      window.setTimeout(() => setHighlightedStopId(null), 1600);
+      if (result.trip) {
+        setHighlightedStopId(result.insertedStopId ?? null);
+        onTripUpdated(result.trip);
+        window.setTimeout(() => setHighlightedStopId(null), 1600);
+      }
+    } catch {
+      setIsSavingStop(false);
+      setSaveStatus('error');
     }
+  }
+
+  function handleInsertSubmit(e: FormEvent) {
+    e.preventDefault();
+    void saveStopInsertion();
   }
 
   // Anchor cloud editor near the selected segment midpoint
@@ -127,9 +147,26 @@ export function DestinationMapScreen({
         </div>
       </div>
 
-      <h1 className="page-title-serif" style={{ margin: '0 0 8px' }}>
-        Add Destination
-      </h1>
+      <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: '10px', marginBottom: '8px' }}>
+        <h1 className="page-title-serif" style={{ margin: 0 }}>
+          Add Destination
+        </h1>
+        {saveStatus === 'saved' && (
+          <span className="saved-status" role="status">
+            Saved
+          </span>
+        )}
+        {saveStatus === 'error' && (
+          <button
+            type="button"
+            className="saved-status"
+            style={{ border: 'none', background: 'transparent', color: 'var(--accent)', cursor: 'pointer', fontWeight: 600 }}
+            onClick={() => void saveStopInsertion()}
+          >
+            Couldn’t save · Retry
+          </button>
+        )}
+      </div>
 
       {showHint && (
         <div className="dest-hint-banner" role="status">

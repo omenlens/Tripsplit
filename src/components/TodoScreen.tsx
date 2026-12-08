@@ -12,25 +12,42 @@ interface TodoScreenProps {
 export function TodoScreen({ trip, isExiting, onBackToTrip }: TodoScreenProps) {
   const [items, setItems] = useState<TripTodoItem[]>(() => tripRepository.getTodos(trip.id));
   const [draft, setDraft] = useState('');
+  const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
+  const [retryAction, setRetryAction] = useState<(() => Promise<void>) | null>(null);
 
   useEffect(() => {
     setItems(tripRepository.getTodos(trip.id));
+    setSaveState('idle');
+    setRetryAction(null);
   }, [trip.id]);
+
+  async function runTodoSave(action: () => Promise<TripTodoItem[]>, clearDraft?: boolean) {
+    setSaveState('saving');
+    try {
+      const next = await action();
+      setItems(next);
+      if (clearDraft) setDraft('');
+      setSaveState('saved');
+      setRetryAction(null);
+    } catch {
+      setSaveState('error');
+      setRetryAction(() => () => runTodoSave(action, clearDraft));
+    }
+  }
 
   function handleAdd(e: FormEvent) {
     e.preventDefault();
-    if (!draft.trim()) return;
-    const next = tripRepository.addTodo(trip.id, draft);
-    setItems(next);
-    setDraft('');
+    const val = draft;
+    if (!val.trim()) return;
+    void runTodoSave(() => tripRepository.addTodo(trip.id, val), true);
   }
 
   function handleToggle(todoId: string) {
-    setItems(tripRepository.toggleTodo(trip.id, todoId));
+    void runTodoSave(() => tripRepository.toggleTodo(trip.id, todoId));
   }
 
   function handleDelete(todoId: string) {
-    setItems(tripRepository.deleteTodo(trip.id, todoId));
+    void runTodoSave(() => tripRepository.deleteTodo(trip.id, todoId));
   }
 
   return (
@@ -46,9 +63,46 @@ export function TodoScreen({ trip, isExiting, onBackToTrip }: TodoScreenProps) {
         <span className="preview-badge">{trip.name}</span>
       </div>
 
-      <h1 className="page-title-serif" style={{ margin: '0 0 12px' }}>
-        To-do
-      </h1>
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'baseline',
+          justifyContent: 'space-between',
+          gap: '12px',
+          marginBottom: '12px',
+        }}
+      >
+        <h1 className="page-title-serif" style={{ margin: 0 }}>
+          To-do
+        </h1>
+        {saveState === 'saving' && (
+          <span className="saved-status" role="status" style={{ opacity: 0.75 }}>
+            Saving…
+          </span>
+        )}
+        {saveState === 'saved' && (
+          <span className="saved-status" role="status">
+            <Check size={13} />
+            <span>Saved</span>
+          </span>
+        )}
+        {saveState === 'error' && retryAction && (
+          <button
+            type="button"
+            className="saved-status"
+            style={{
+              border: 'none',
+              background: 'transparent',
+              color: 'var(--accent)',
+              cursor: 'pointer',
+              fontWeight: 600,
+            }}
+            onClick={() => void retryAction()}
+          >
+            Couldn’t save · Retry
+          </button>
+        )}
+      </div>
 
       <form className="todo-add-form" onSubmit={handleAdd}>
         <input

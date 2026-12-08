@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, Check, Lock } from 'lucide-react';
 import { tripRepository } from '../services/tripRepository';
 import type { Trip } from '../types/trip';
@@ -12,22 +12,54 @@ interface NotepadScreenProps {
 export function NotepadScreen({ trip, isExiting, onBackToTrip }: NotepadScreenProps) {
   const viewerId = tripRepository.getCurrentViewerId();
   const [text, setText] = useState(() => tripRepository.getPrivateNote(trip.id, viewerId));
-  const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved'>('idle');
+  const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
+  const debounceRef = useRef<number | null>(null);
+  const latestTextRef = useRef(text);
 
   useEffect(() => {
-    setText(tripRepository.getPrivateNote(trip.id, viewerId));
+    const initial = tripRepository.getPrivateNote(trip.id, viewerId);
+    setText(initial);
+    latestTextRef.current = initial;
     setSaveState('idle');
+    return () => {
+      if (debounceRef.current !== null) {
+        window.clearTimeout(debounceRef.current);
+      }
+    };
   }, [trip.id, viewerId]);
+
+  async function persistNote(value: string): Promise<boolean> {
+    setSaveState('saving');
+    try {
+      await tripRepository.savePrivateNote(trip.id, value, viewerId);
+      setSaveState('saved');
+      return true;
+    } catch {
+      setSaveState('error');
+      return false;
+    }
+  }
 
   function handleChange(nextValue: string) {
     setText(nextValue);
+    latestTextRef.current = nextValue;
     setSaveState('saving');
-    tripRepository.savePrivateNote(trip.id, nextValue, viewerId);
-    setSaveState('saved');
+    if (debounceRef.current !== null) {
+      window.clearTimeout(debounceRef.current);
+    }
+    debounceRef.current = window.setTimeout(() => {
+      debounceRef.current = null;
+      void persistNote(latestTextRef.current);
+    }, 500);
   }
 
-  function handleBack() {
-    tripRepository.savePrivateNote(trip.id, text, viewerId);
+  async function handleBack() {
+    if (debounceRef.current !== null) {
+      window.clearTimeout(debounceRef.current);
+      debounceRef.current = null;
+      const ok = await persistNote(latestTextRef.current);
+      if (!ok) return;
+    }
     onBackToTrip();
   }
 
@@ -37,7 +69,7 @@ export function NotepadScreen({ trip, isExiting, onBackToTrip }: NotepadScreenPr
       aria-label="My Notes"
     >
       <div className="subscreen-topbar">
-        <button type="button" className="back-btn" onClick={handleBack}>
+        <button type="button" className="back-btn" onClick={() => void handleBack()}>
           <ArrowLeft size={16} />
           <span>Back</span>
         </button>
@@ -60,11 +92,32 @@ export function NotepadScreen({ trip, isExiting, onBackToTrip }: NotepadScreenPr
         <h1 className="page-title-serif" style={{ margin: 0 }}>
           My Notes
         </h1>
+        {saveState === 'saving' && (
+          <span className="saved-status" role="status" style={{ opacity: 0.75 }}>
+            <span>Saving…</span>
+          </span>
+        )}
         {saveState === 'saved' && (
           <span className="saved-status" role="status">
             <Check size={13} />
             <span>Saved</span>
           </span>
+        )}
+        {saveState === 'error' && (
+          <button
+            type="button"
+            className="saved-status"
+            style={{
+              border: 'none',
+              background: 'transparent',
+              color: 'var(--accent)',
+              cursor: 'pointer',
+              fontWeight: 600,
+            }}
+            onClick={() => void persistNote(latestTextRef.current)}
+          >
+            Couldn’t save · Retry
+          </button>
         )}
       </div>
 

@@ -381,34 +381,46 @@ export const tripRepository = {
 
   hydrateOnlineSnapshot(snapshot: OnlineSnapshot): void {
     if (!activeOnlineUserId) return;
-    safeWriteJson(STORAGE_KEYS.trips, snapshot.trips);
-    safeWriteJson(STORAGE_KEYS.crew, Object.values(snapshot.crewByTrip).flat());
-    if (!snapshot.expensesError) {
+    if (!snapshot.tripsError) {
+      safeWriteJson(STORAGE_KEYS.trips, snapshot.trips);
+    }
+    if (!snapshot.membersError && !snapshot.tripsError) {
+      safeWriteJson(STORAGE_KEYS.crew, Object.values(snapshot.crewByTrip).flat());
+    }
+    if (!snapshot.expensesError && !snapshot.tripsError) {
       safeWriteJson(
         STORAGE_KEYS.expenses,
         Object.values(snapshot.expensesByTrip).flat()
       );
     }
-    safeWriteJson(
-      STORAGE_KEYS.settlements,
-      Object.values(snapshot.settlementsByTrip).flat()
-    );
-    safeWriteJson(
-      STORAGE_KEYS.notices,
-      Object.values(snapshot.noticesByTrip).flat()
-    );
-    safeWriteJson(
-      STORAGE_KEYS.todos,
-      Object.values(snapshot.todosByTrip).flat()
-    );
-    const notesObj: Record<string, string> = {};
-    for (const [k, content] of Object.entries(snapshot.notesByKey)) {
-      const [tripId, uid] = k.split(':');
-      if (tripId && uid) {
-        notesObj[`${uid}::${tripId}`] = content;
-      }
+    if (!snapshot.settlementsError && !snapshot.tripsError) {
+      safeWriteJson(
+        STORAGE_KEYS.settlements,
+        Object.values(snapshot.settlementsByTrip).flat()
+      );
     }
-    safeWriteJson(STORAGE_KEYS.privateNotes, notesObj);
+    if (!snapshot.noticesError && !snapshot.tripsError) {
+      safeWriteJson(
+        STORAGE_KEYS.notices,
+        Object.values(snapshot.noticesByTrip).flat()
+      );
+    }
+    if (!snapshot.todosError && !snapshot.tripsError) {
+      safeWriteJson(
+        STORAGE_KEYS.todos,
+        Object.values(snapshot.todosByTrip).flat()
+      );
+    }
+    if (!snapshot.notesError && !snapshot.tripsError) {
+      const notesObj: Record<string, string> = {};
+      for (const [k, content] of Object.entries(snapshot.notesByKey)) {
+        const [tripId, uid] = k.split(':');
+        if (tripId && uid) {
+          notesObj[`${uid}::${tripId}`] = content;
+        }
+      }
+      safeWriteJson(STORAGE_KEYS.privateNotes, notesObj);
+    }
   },
 
   getCurrentViewerId(): string {
@@ -429,16 +441,13 @@ export const tripRepository = {
     return allNotes[`${userId}::${tripId}`] ?? '';
   },
 
-  savePrivateNote(
+  async savePrivateNote(
     tripId: string,
     text: string,
     userId: string = tripRepository.getCurrentViewerId()
-  ): void {
-    const allNotes = safeReadJson<Record<string, string>>(STORAGE_KEYS.privateNotes, {});
-    allNotes[`${userId}::${tripId}`] = text;
-    safeWriteJson(STORAGE_KEYS.privateNotes, allNotes);
+  ): Promise<void> {
     if (activeOnlineSupabase && activeOnlineUserId) {
-      void activeOnlineSupabase.from('trip_notes').upsert(
+      const { error } = await activeOnlineSupabase.from('trip_notes').upsert(
         {
           trip_id: tripId,
           user_id: activeOnlineUserId,
@@ -447,7 +456,13 @@ export const tripRepository = {
         },
         { onConflict: 'trip_id,user_id' }
       );
+      if (error) {
+        throw new Error(error.message || 'Could not save private note.');
+      }
     }
+    const allNotes = safeReadJson<Record<string, string>>(STORAGE_KEYS.privateNotes, {});
+    allNotes[`${userId}::${tripId}`] = text;
+    safeWriteJson(STORAGE_KEYS.privateNotes, allNotes);
   },
 
   // Trip To-do List: scoped per tripId (filtered up to leftAt if viewer left)
@@ -462,7 +477,7 @@ export const tripRepository = {
     });
   },
 
-  addTodo(tripId: string, rawText: string): TripTodoItem[] {
+  async addTodo(tripId: string, rawText: string): Promise<TripTodoItem[]> {
     const text = rawText.trim();
     if (!text) return this.getTodos(tripId);
     const allTodos = safeReadJson<TripTodoItem[]>(STORAGE_KEYS.todos, []);
@@ -473,9 +488,8 @@ export const tripRepository = {
       completed: false,
       createdAt: new Date().toISOString(),
     };
-    safeWriteJson(STORAGE_KEYS.todos, [...allTodos, newItem]);
     if (activeOnlineSupabase && activeOnlineUserId) {
-      void activeOnlineSupabase.from('trip_todos').insert({
+      const { error } = await activeOnlineSupabase.from('trip_todos').insert({
         id: newItem.id,
         trip_id: tripId,
         text: newItem.text,
@@ -483,11 +497,15 @@ export const tripRepository = {
         created_by: activeOnlineUserId,
         created_at: newItem.createdAt,
       });
+      if (error) {
+        throw new Error(error.message || 'Could not add to-do item.');
+      }
     }
+    safeWriteJson(STORAGE_KEYS.todos, [...allTodos, newItem]);
     return this.getTodos(tripId);
   },
 
-  toggleTodo(tripId: string, todoId: string): TripTodoItem[] {
+  async toggleTodo(tripId: string, todoId: string): Promise<TripTodoItem[]> {
     const allTodos = safeReadJson<TripTodoItem[]>(STORAGE_KEYS.todos, []);
     let toggledVal: boolean | null = null;
     const next = allTodos.map((item) => {
@@ -497,24 +515,34 @@ export const tripRepository = {
       }
       return item;
     });
-    safeWriteJson(STORAGE_KEYS.todos, next);
     if (activeOnlineSupabase && toggledVal !== null) {
-      void activeOnlineSupabase
+      const { error } = await activeOnlineSupabase
         .from('trip_todos')
         .update({ completed: toggledVal })
         .eq('id', todoId)
         .eq('trip_id', tripId);
+      if (error) {
+        throw new Error(error.message || 'Could not update to-do item.');
+      }
     }
+    safeWriteJson(STORAGE_KEYS.todos, next);
     return this.getTodos(tripId);
   },
 
-  deleteTodo(tripId: string, todoId: string): TripTodoItem[] {
+  async deleteTodo(tripId: string, todoId: string): Promise<TripTodoItem[]> {
     const allTodos = safeReadJson<TripTodoItem[]>(STORAGE_KEYS.todos, []);
     const next = allTodos.filter((item) => !(item.id === todoId && item.tripId === tripId));
-    safeWriteJson(STORAGE_KEYS.todos, next);
     if (activeOnlineSupabase) {
-      void activeOnlineSupabase.from('trip_todos').delete().eq('id', todoId).eq('trip_id', tripId);
+      const { error } = await activeOnlineSupabase
+        .from('trip_todos')
+        .delete()
+        .eq('id', todoId)
+        .eq('trip_id', tripId);
+      if (error) {
+        throw new Error(error.message || 'Could not delete to-do item.');
+      }
     }
+    safeWriteJson(STORAGE_KEYS.todos, next);
     return this.getTodos(tripId);
   },
 
@@ -532,11 +560,11 @@ export const tripRepository = {
       .sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
   },
 
-  publishNotice(
+  async publishNotice(
     tripId: string,
     rawBody: string,
     authorId: string = tripRepository.getCurrentViewerId()
-  ): TripNotice | null {
+  ): Promise<TripNotice | null> {
     const body = rawBody.trim();
     if (!body) return null;
     const allNotices = safeReadJson<TripNotice[]>(STORAGE_KEYS.notices, []);
@@ -547,32 +575,42 @@ export const tripRepository = {
       body,
       createdAt: new Date().toISOString(),
     };
-    safeWriteJson(STORAGE_KEYS.notices, [...allNotices, newNotice]);
     if (activeOnlineSupabase && activeOnlineUserId) {
-      void activeOnlineSupabase.from('trip_notices').insert({
+      const { error } = await activeOnlineSupabase.from('trip_notices').insert({
         id: newNotice.id,
         trip_id: tripId,
         author_id: activeOnlineUserId,
         body: newNotice.body,
         created_at: newNotice.createdAt,
       });
+      if (error) {
+        throw new Error(error.message || 'Could not publish notice.');
+      }
     }
+    safeWriteJson(STORAGE_KEYS.notices, [...allNotices, newNotice]);
     return newNotice;
   },
 
-  deleteNotice(
+  async deleteNotice(
     tripId: string,
     noticeId: string,
     viewerId: string = tripRepository.getCurrentViewerId()
-  ): TripNotice[] {
+  ): Promise<TripNotice[]> {
     const allNotices = safeReadJson<TripNotice[]>(STORAGE_KEYS.notices, []);
     const next = allNotices.filter(
       (n) => !(n.id === noticeId && n.tripId === tripId && n.authorId === viewerId)
     );
-    safeWriteJson(STORAGE_KEYS.notices, next);
     if (activeOnlineSupabase) {
-      void activeOnlineSupabase.from('trip_notices').delete().eq('id', noticeId).eq('trip_id', tripId);
+      const { error } = await activeOnlineSupabase
+        .from('trip_notices')
+        .delete()
+        .eq('id', noticeId)
+        .eq('trip_id', tripId);
+      if (error) {
+        throw new Error(error.message || 'Could not delete notice.');
+      }
     }
+    safeWriteJson(STORAGE_KEYS.notices, next);
     return this.getNotices(tripId);
   },
 
@@ -1136,11 +1174,11 @@ export const tripRepository = {
   },
 
   // Route Stop Insertion (shared with Main Trip horizontal map)
-  insertStopAtSegment(
+  async insertStopAtSegment(
     tripId: string,
     segmentIndex: number,
     rawName: string
-  ): { trip: Trip | null; insertedStopId?: string } {
+  ): Promise<{ trip: Trip | null; insertedStopId?: string }> {
     const name = rawName.trim();
     const trip = this.getTripById(tripId);
     if (!trip || !name) return { trip };
@@ -1166,18 +1204,21 @@ export const tripRepository = {
     const insertAt = Math.max(0, Math.min(segmentIndex, nextStops.length));
     nextStops.splice(insertAt, 0, newStop);
 
+    if (activeOnlineSupabase) {
+      const { error } = await activeOnlineSupabase
+        .from('trips')
+        .update({ stops: nextStops, updated_at: new Date().toISOString() })
+        .eq('id', tripId);
+      if (error) {
+        throw new Error(error.message || 'Could not save new stop.');
+      }
+    }
+
     const allTrips = safeReadJson<Trip[]>(STORAGE_KEYS.trips, []);
     const updatedTrips = allTrips.map((t) =>
       t.id === tripId ? { ...t, stops: nextStops } : t
     );
     safeWriteJson(STORAGE_KEYS.trips, updatedTrips);
-
-    if (activeOnlineSupabase) {
-      void activeOnlineSupabase
-        .from('trips')
-        .update({ stops: nextStops, updated_at: new Date().toISOString() })
-        .eq('id', tripId);
-    }
 
     return {
       trip: updatedTrips.find((t) => t.id === tripId) ?? null,
@@ -1444,7 +1485,7 @@ export const tripRepository = {
   },
 
   // Journey Location & Mode Updates (shared with Main Trip & Destination)
-  updateTripLocation(
+  async updateTripLocation(
     tripId: string,
     target: 'start' | 'finish' | string,
     updates: {
@@ -1454,7 +1495,7 @@ export const tripRepository = {
       lat?: number;
       lng?: number;
     }
-  ): Trip | null {
+  ): Promise<Trip | null> {
     const allTrips = safeReadJson<Trip[]>(STORAGE_KEYS.trips, []);
     const updatedTrips = allTrips.map((t) => {
       if (t.id !== tripId) return t;
@@ -1494,10 +1535,9 @@ export const tripRepository = {
         ),
       };
     });
-    safeWriteJson(STORAGE_KEYS.trips, updatedTrips);
     const updatedTrip = updatedTrips.find((t) => t.id === tripId) ?? null;
     if (activeOnlineSupabase && updatedTrip) {
-      void activeOnlineSupabase
+      const { error } = await activeOnlineSupabase
         .from('trips')
         .update({
           start_location: updatedTrip.startLocation,
@@ -1506,15 +1546,19 @@ export const tripRepository = {
           updated_at: new Date().toISOString(),
         })
         .eq('id', tripId);
+      if (error) {
+        throw new Error(error.message || 'Could not update trip location.');
+      }
     }
+    safeWriteJson(STORAGE_KEYS.trips, updatedTrips);
     return updatedTrip;
   },
 
-  updateLegTravelMode(
+  async updateLegTravelMode(
     tripId: string,
     target: 'finish' | string,
     mode: TravelLegMode
-  ): Trip | null {
+  ): Promise<Trip | null> {
     const allTrips = safeReadJson<Trip[]>(STORAGE_KEYS.trips, []);
     const updatedTrips = allTrips.map((t) => {
       if (t.id !== tripId) return t;
@@ -1526,25 +1570,28 @@ export const tripRepository = {
         stops: (t.stops ?? []).map((s) => (s.id === target ? { ...s, mode } : s)),
       };
     });
-    safeWriteJson(STORAGE_KEYS.trips, updatedTrips);
     const updatedTrip = updatedTrips.find((t) => t.id === tripId) ?? null;
     if (activeOnlineSupabase && updatedTrip) {
-      void activeOnlineSupabase
+      const { error } = await activeOnlineSupabase
         .from('trips')
         .update({
           stops: updatedTrip.stops ?? [],
           updated_at: new Date().toISOString(),
         })
         .eq('id', tripId);
+      if (error) {
+        throw new Error(error.message || 'Could not update travel mode.');
+      }
     }
+    safeWriteJson(STORAGE_KEYS.trips, updatedTrips);
     return updatedTrip;
   },
 
-  updateStopDetails(
+  async updateStopDetails(
     tripId: string,
     stopId: string,
     details: { arrivalTime?: string; departureTime?: string; note?: string }
-  ): Trip | null {
+  ): Promise<Trip | null> {
     const allTrips = safeReadJson<Trip[]>(STORAGE_KEYS.trips, []);
     const updatedTrips = allTrips.map((t) => {
       if (t.id !== tripId) return t;
@@ -1562,14 +1609,17 @@ export const tripRepository = {
         ),
       };
     });
-    safeWriteJson(STORAGE_KEYS.trips, updatedTrips);
     const updatedTrip = updatedTrips.find((t) => t.id === tripId) ?? null;
     if (activeOnlineSupabase && updatedTrip) {
-      void activeOnlineSupabase
+      const { error } = await activeOnlineSupabase
         .from('trips')
         .update({ stops: updatedTrip.stops ?? [], updated_at: new Date().toISOString() })
         .eq('id', tripId);
+      if (error) {
+        throw new Error(error.message || 'Could not update stop details.');
+      }
     }
+    safeWriteJson(STORAGE_KEYS.trips, updatedTrips);
     return updatedTrip;
   },
 
