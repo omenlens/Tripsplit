@@ -27,6 +27,11 @@ import {
 } from './services/onlineSync';
 import { createClerkSupabaseClient, hasSupabaseConfig } from './services/supabaseClient';
 import { tripRepository } from './services/tripRepository';
+import {
+  getSoundEffectsEnabled,
+  installButtonPopListener,
+  setSoundEffectsEnabled,
+} from './utils/soundEffects';
 import type { JoinPreviewTrip, ThemeMode, Trip } from './types/trip';
 
 const PENDING_INVITE_KEY = 'tripsplit_pending_invite_code';
@@ -103,6 +108,7 @@ export function AppContent({
   onSignOut,
 }: AppContentProps) {
   const [theme, setTheme] = useState<ThemeMode>(() => tripRepository.getTheme());
+  const [soundEnabled, setSoundEnabled] = useState<boolean>(() => getSoundEffectsEnabled());
   const [route, setRoute] = useState<RouteState>(() => parseLocationRoute());
   const [isExiting, setIsExiting] = useState(false);
   const [bulletinScrollKey, setBulletinScrollKey] = useState(0);
@@ -242,6 +248,10 @@ export function AppContent({
   }, [theme]);
 
   useEffect(() => {
+    return installButtonPopListener();
+  }, []);
+
+  useEffect(() => {
     const onPopState = () => {
       const next = parseLocationRoute();
       setIsExiting(false);
@@ -256,6 +266,14 @@ export function AppContent({
 
   function toggleTheme() {
     setTheme((t) => (t === 'light' ? 'dark' : 'light'));
+  }
+
+  function toggleSound() {
+    setSoundEnabled((prev) => {
+      const next = !prev;
+      setSoundEffectsEnabled(next);
+      return next;
+    });
   }
 
   function navigateTo(path: string, nextRoute: RouteState) {
@@ -390,6 +408,8 @@ export function AppContent({
           <AppHeader
             theme={theme}
             onToggleTheme={toggleTheme}
+            soundEnabled={soundEnabled}
+            onToggleSound={toggleSound}
             username={onlineUsername ?? undefined}
             onSignOut={isSignedIn ? onSignOut : undefined}
           />
@@ -535,8 +555,10 @@ export function AppContent({
             personalLabel={activeTrip ? personalLabels[activeTrip.id] : undefined}
             leftAt={activeTrip ? tripRepository.getViewerLeftAt(activeTrip.id) : null}
             theme={theme}
+            soundEnabled={soundEnabled}
             isExiting={isExiting}
             onToggleTheme={toggleTheme}
+            onToggleSound={toggleSound}
             onBack={() => navigateBackWithTransition('/', { view: 'my-trips' })}
             onRejoinTrip={
               activeTrip

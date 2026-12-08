@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, Check, Copy, Link2, MapPin, Megaphone, Moon, Plus, Sun, Wallet } from 'lucide-react';
+import { ArrowLeft, Check, Copy, Link2, MapPin, Megaphone, Moon, Plus, Sun, Volume2, VolumeX, Wallet } from 'lucide-react';
 import { tripRepository } from '../services/tripRepository';
 import type { ThemeMode, Trip } from '../types/trip';
 import { formatJoinedDateTime } from '../utils/dateTime';
@@ -14,8 +14,10 @@ interface TripMainScreenProps {
   personalLabel?: string;
   leftAt?: string | null;
   theme: ThemeMode;
+  soundEnabled?: boolean;
   isExiting: boolean;
   onToggleTheme: () => void;
+  onToggleSound?: () => void;
   onBack: () => void;
   onOpenSubRoute: (subRoute: TripSubRouteKey) => void;
   onOpenAddExpense: () => void;
@@ -28,8 +30,10 @@ export function TripMainScreen({
   personalLabel,
   leftAt = null,
   theme,
+  soundEnabled = true,
   isExiting,
   onToggleTheme,
+  onToggleSound,
   onBack,
   onOpenSubRoute,
   onOpenAddExpense,
@@ -127,6 +131,18 @@ export function TripMainScreen({
         </div>
 
         <div className="header-right-group">
+          {onToggleSound && (
+            <button
+              type="button"
+              className="theme-toggle-btn"
+              onClick={onToggleSound}
+              aria-label={soundEnabled ? 'Mute sound effects' : 'Enable sound effects'}
+              aria-pressed={soundEnabled}
+              title={soundEnabled ? 'Sound effects: On' : 'Sound effects: Off'}
+            >
+              {soundEnabled ? <Volume2 size={16} /> : <VolumeX size={16} />}
+            </button>
+          )}
           <button
             type="button"
             className="theme-toggle-btn"

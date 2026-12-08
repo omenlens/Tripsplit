@@ -1,15 +1,24 @@
-import { LogOut, Moon, Sun } from 'lucide-react';
+import { LogOut, Moon, Sun, Volume2, VolumeX } from 'lucide-react';
 import { CURRENT_USER } from '../data/mockTrips';
 import type { ThemeMode } from '../types/trip';
 
 interface AppHeaderProps {
   theme: ThemeMode;
   onToggleTheme: () => void;
+  soundEnabled?: boolean;
+  onToggleSound?: () => void;
   username?: string;
   onSignOut?: () => void;
 }
 
-export function AppHeader({ theme, onToggleTheme, username, onSignOut }: AppHeaderProps) {
+export function AppHeader({
+  theme,
+  onToggleTheme,
+  soundEnabled = true,
+  onToggleSound,
+  username,
+  onSignOut,
+}: AppHeaderProps) {
   const displayUsername = (username || CURRENT_USER.username).replace(/^@+/, '');
   const initial = displayUsername.charAt(0).toUpperCase() || CURRENT_USER.initial;
   return (
@@ -45,6 +54,19 @@ export function AppHeader({ theme, onToggleTheme, username, onSignOut }: AppHead
       </div>
 
       <div className="header-right-group">
+        {onToggleSound && (
+          <button
+            type="button"
+            className="theme-toggle-btn"
+            onClick={onToggleSound}
+            aria-label={soundEnabled ? 'Mute sound effects' : 'Enable sound effects'}
+            aria-pressed={soundEnabled}
+            title={soundEnabled ? 'Sound effects: On' : 'Sound effects: Off'}
+          >
+            {soundEnabled ? <Volume2 size={16} /> : <VolumeX size={16} />}
+          </button>
+        )}
+
         <button
           type="button"
           className="theme-toggle-btn"
