@@ -10,7 +10,7 @@ function generateSuggestedPassword(): string {
   const all = upper + lower + digits + symbols;
   const pick = (pool: string) => pool[Math.floor(Math.random() * pool.length)];
   const chars = [pick(upper), pick(lower), pick(digits), pick(symbols)];
-  while (chars.length < 12) {
+  while (chars.length < 16) {
     chars.push(pick(all));
   }
   return chars.sort(() => Math.random() - 0.5).join('');
@@ -187,7 +187,7 @@ function ClerkAuthForms({ mode, onBack }: ClerkAuthBoxProps) {
           }}
         >
           <label className="field-label" htmlFor="auth-password" style={{ marginBottom: 0 }}>
-            Password
+            Password <span style={{ fontWeight: 400, color: 'var(--ink-muted)' }}>(minimum 15 characters)</span>
           </label>
           {mode === 'signup' && (
             <button
