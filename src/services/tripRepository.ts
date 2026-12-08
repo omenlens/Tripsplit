@@ -1170,6 +1170,12 @@ export const tripRepository = {
       t.id === tripId ? { ...t, maxTravellers: newMax } : t
     );
     safeWriteJson(STORAGE_KEYS.trips, updatedTrips);
+    if (activeOnlineSupabase) {
+      void activeOnlineSupabase
+        .from('trips')
+        .update({ max_travellers: newMax, updated_at: new Date().toISOString() })
+        .eq('id', tripId);
+    }
     return { trip: updatedTrips.find((t) => t.id === tripId) ?? null };
   },
 
@@ -1469,18 +1475,35 @@ export const tripRepository = {
     confirmedByViewerId: string
   ): TripSettlementPayment[] {
     const all = safeReadJson<TripSettlementPayment[]>(STORAGE_KEYS.settlements, []);
+    let confirmedRow: TripSettlementPayment | null = null;
+    const nowIso = new Date().toISOString();
     const next = all.map((p) => {
       if (p.id === paymentId && p.tripId === tripId && p.status === 'awaiting_confirmation') {
-        return {
+        confirmedRow = {
           ...p,
           status: 'confirmed' as const,
           confirmedByViewerId,
-          confirmedAt: new Date().toISOString(),
+          confirmedAt: nowIso,
+          fromConfirmed: true,
+          toConfirmed: true,
         };
+        return confirmedRow;
       }
       return p;
     });
     safeWriteJson(STORAGE_KEYS.settlements, next);
+    if (activeOnlineSupabase && confirmedRow) {
+      const updatedPayload = confirmedRow;
+      void activeOnlineSupabase
+        .from('trip_settlements')
+        .update({
+          to_confirmed: true,
+          payload: updatedPayload,
+          updated_at: nowIso,
+        })
+        .eq('id', paymentId)
+        .eq('trip_id', tripId);
+    }
     return this.getSettlementPayments(tripId);
   },
 
