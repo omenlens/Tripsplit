@@ -1,24 +1,30 @@
 import { useEffect, useRef, useState } from 'react';
-import { CheckCircle2, MoreHorizontal, Pencil, Trash2, Users } from 'lucide-react';
+import { Check, CheckCircle2, Copy, LogOut, MoreHorizontal, Pencil, Trash2, Users } from 'lucide-react';
 import type { Trip } from '../types/trip';
+import { formatJoinedDateTime } from '../utils/dateTime';
 import { RouteThumbnail } from './RouteThumbnail';
 
 interface TripCardProps {
   trip: Trip;
   personalLabel?: string;
+  leftAt?: string | null;
   onSelect: (trip: Trip) => void;
   onRequestRename: (trip: Trip) => void;
+  onLeaveTrip?: (trip: Trip) => void;
   onRemove: (trip: Trip) => void;
 }
 
 export function TripCard({
   trip,
   personalLabel,
+  leftAt = null,
   onSelect,
   onRequestRename,
+  onLeaveTrip,
   onRemove,
 }: TripCardProps) {
   const [menuOpen, setMenuOpen] = useState(false);
+  const [copiedCode, setCopiedCode] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -107,6 +113,21 @@ export function TripCard({
                 <Pencil size={14} />
                 <span>Rename for me</span>
               </button>
+              {!leftAt && onLeaveTrip && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="card-menu-item"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setMenuOpen(false);
+                    onLeaveTrip(trip);
+                  }}
+                >
+                  <LogOut size={14} />
+                  <span>Leave trip</span>
+                </button>
+              )}
               <button
                 type="button"
                 role="menuitem"
@@ -129,7 +150,7 @@ export function TripCard({
         role="button"
         tabIndex={-1}
         onClick={() => onSelect(trip)}
-        style={{ cursor: 'pointer', display: 'flex', flexDirection: 'column' }}
+        style={{ cursor: 'pointer', display: 'flex', flexDirection: 'column', gap: '8px' }}
       >
         <div className="trip-card-meta">
           <Users size={13} />
@@ -139,14 +160,48 @@ export function TripCard({
           </span>
         </div>
 
-        <span
-          className={`status-pill ${
-            trip.status === 'active' ? 'status-pill--active' : 'status-pill--completed'
-          }`}
-        >
-          {trip.status === 'completed' && <CheckCircle2 size={12} />}
-          {trip.status === 'active' ? 'Active' : 'Completed'}
-        </span>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px', flexWrap: 'wrap' }}>
+          <span
+            className={`status-pill ${
+              leftAt
+                ? 'status-pill--completed'
+                : trip.status === 'active'
+                  ? 'status-pill--active'
+                  : 'status-pill--completed'
+            }`}
+          >
+            {trip.status === 'completed' && !leftAt && <CheckCircle2 size={12} />}
+            {leftAt
+              ? `Left · ${formatJoinedDateTime(leftAt)}`
+              : trip.status === 'active'
+                ? 'Active'
+                : 'Completed'}
+          </span>
+
+          <button
+            type="button"
+            className="back-btn"
+            style={{
+              minHeight: '26px',
+              padding: '3px 8px',
+              fontSize: '11.5px',
+              fontWeight: 700,
+              letterSpacing: '0.03em',
+            }}
+            onClick={(e) => {
+              e.stopPropagation();
+              const code = trip.joinCode || trip.id;
+              void navigator.clipboard?.writeText(code);
+              setCopiedCode(true);
+              window.setTimeout(() => setCopiedCode(false), 1600);
+            }}
+            aria-label={`Copy trip code ${trip.joinCode || trip.id}`}
+            title="Copy trip code"
+          >
+            {copiedCode ? <Check size={11} /> : <Copy size={11} />}
+            <span>{copiedCode ? 'Copied!' : trip.joinCode || trip.id}</span>
+          </button>
+        </div>
       </div>
     </article>
   );

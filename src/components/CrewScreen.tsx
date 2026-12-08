@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { ArrowLeft, Trash2, Users } from 'lucide-react';
+import { ArrowLeft, History, Trash2, Users, X } from 'lucide-react';
 import { tripRepository } from '../services/tripRepository';
 import { removeOnlineCrewMemberRpc } from '../services/onlineSync';
 import type { Trip, TripCrewMember } from '../types/trip';
@@ -44,6 +44,10 @@ export function CrewScreen({
   const [capacityOpen, setCapacityOpen] = useState(false);
   const [newMaxDraft, setNewMaxDraft] = useState(String(trip.maxTravellers));
   const [capacityError, setCapacityError] = useState('');
+
+  // Crew History modal state
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [historyView, setHistoryView] = useState<'time' | 'member'>('time');
 
   useEffect(() => {
     setMembers(tripRepository.getActiveCrew(trip.id));
@@ -164,6 +168,25 @@ export function CrewScreen({
             );
           })}
         </ul>
+
+        <button
+          type="button"
+          className="crew-bar crew-history-bar"
+          onClick={() => setHistoryOpen(true)}
+          aria-label="Open Crew History"
+        >
+          <div className="crew-bar-inner">
+            <span className="crew-avatar" aria-hidden="true">
+              <History size={17} />
+            </span>
+            <div className="crew-member-info">
+              <span className="crew-name">Crew History</span>
+              <span className="crew-joined-at">
+                See everyone who joined or left &amp; when
+              </span>
+            </div>
+          </div>
+        </button>
       </div>
 
       {/* Bottom-right Capacity Box (Admin only) */}
@@ -183,6 +206,195 @@ export function CrewScreen({
           </button>
         </div>
       )}
+
+      {/* Crew History Modal */}
+      {historyOpen && (() => {
+        const { members: allMembers, events } = tripRepository.getCrewHistory(trip.id);
+
+        // Compute join occurrence number per member so rejoins show e.g. "Joined (1st)", "Rejoined (2nd)"
+        const joinCounts: Record<string, number> = {};
+        const labeledEvents = events.map((ev) => {
+          let label: string = ev.action;
+          if (ev.action === 'joined' || ev.action === 'rejoined') {
+            joinCounts[ev.memberId] = (joinCounts[ev.memberId] ?? 0) + 1;
+            const n = joinCounts[ev.memberId];
+            label = n === 1 ? 'Joined (1st)' : `Rejoined (#${n})`;
+          } else if (ev.action === 'left') {
+            label = 'Left trip';
+          } else if (ev.action === 'removed') {
+            label = 'Removed by Admin';
+          }
+          return { ...ev, label };
+        });
+
+        return (
+          <div
+            className="modal-backdrop"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Crew History"
+            onClick={() => setHistoryOpen(false)}
+          >
+            <div
+              className="modal-sheet"
+              style={{ maxWidth: '375px', maxHeight: '82vh', overflowY: 'auto' }}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  marginBottom: '12px',
+                }}
+              >
+                <h2 style={{ margin: 0, fontSize: '18px', fontWeight: 700 }}>
+                  Crew History
+                </h2>
+                <button
+                  type="button"
+                  className="back-btn"
+                  style={{ minHeight: '30px', padding: '4px 8px' }}
+                  onClick={() => setHistoryOpen(false)}
+                  aria-label="Close Crew History"
+                >
+                  <X size={15} />
+                </button>
+              </div>
+
+              <div className="spending-tabs" role="tablist" aria-label="Crew history view" style={{ marginBottom: '14px' }}>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={historyView === 'time'}
+                  className={`spending-tab-btn ${historyView === 'time' ? 'spending-tab-btn--active' : ''}`}
+                  onClick={() => setHistoryView('time')}
+                >
+                  By Time
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={historyView === 'member'}
+                  className={`spending-tab-btn ${historyView === 'member' ? 'spending-tab-btn--active' : ''}`}
+                  onClick={() => setHistoryView('member')}
+                >
+                  By Member
+                </button>
+              </div>
+
+              {historyView === 'time' ? (
+                labeledEvents.length === 0 ? (
+                  <p style={{ margin: 0, fontSize: '13.5px', color: 'var(--ink-muted)' }}>
+                    No crew events recorded yet.
+                  </p>
+                ) : (
+                  <ol
+                    style={{
+                      margin: 0,
+                      paddingLeft: 0,
+                      listStyle: 'none',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '8px',
+                    }}
+                  >
+                    {labeledEvents.map((ev, idx) => {
+                      const slot = ev.colorIndex % 5;
+                      return (
+                        <li
+                          key={ev.id}
+                          className={`crew-bar crew-bar--color-${slot}`}
+                          style={{ padding: '9px 14px' }}
+                        >
+                          <div className="crew-bar-inner">
+                            <span
+                              style={{
+                                fontSize: '12px',
+                                fontWeight: 700,
+                                minWidth: '20px',
+                                color: 'var(--ink-muted)',
+                              }}
+                            >
+                              #{idx + 1}
+                            </span>
+                            <div className="crew-member-info">
+                              <span className="crew-name" style={{ fontSize: '14.5px' }}>
+                                {ev.name}
+                              </span>
+                              <span className="crew-joined-at">
+                                {ev.label} · {formatJoinedDateTime(ev.timestamp)}
+                              </span>
+                            </div>
+                          </div>
+                        </li>
+                      );
+                    })}
+                  </ol>
+                )
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                  {allMembers.map((m) => {
+                    const slot = m.colorIndex % 5;
+                    const memberEvents = labeledEvents.filter((ev) => ev.memberId === m.id);
+                    const isLeft = Boolean(m.leftAt);
+                    return (
+                      <div key={`hist-mem-${m.id}`}>
+                        <div
+                          className={`crew-bar crew-bar--color-${slot}`}
+                          style={{ padding: '9px 14px', opacity: isLeft ? 0.85 : 1 }}
+                        >
+                          <div className="crew-bar-inner">
+                            <span
+                              className="crew-avatar"
+                              style={{ width: '28px', height: '28px' }}
+                              aria-hidden="true"
+                            >
+                              <StickFigureAvatar />
+                            </span>
+                            <div className="crew-member-info">
+                              <span className="crew-name" style={{ fontSize: '14.5px' }}>
+                                {m.name}
+                              </span>
+                              <span className="crew-joined-at">
+                                {memberEvents.length}{' '}
+                                {memberEvents.length === 1 ? 'record' : 'records'}
+                              </span>
+                            </div>
+                            <span className="crew-admin-tag">
+                              {m.isAdmin ? 'Admin' : isLeft ? 'Left' : 'Active'}
+                            </span>
+                          </div>
+                        </div>
+                        {memberEvents.length > 0 && (
+                          <ol
+                            style={{
+                              margin: '6px 0 0',
+                              paddingLeft: '26px',
+                              display: 'flex',
+                              flexDirection: 'column',
+                              gap: '4px',
+                              fontSize: '12.5px',
+                              color: 'var(--ink-muted)',
+                            }}
+                          >
+                            {memberEvents.map((ev) => (
+                              <li key={ev.id}>
+                                <strong style={{ color: 'var(--ink)' }}>{ev.label}</strong> ·{' '}
+                                {formatJoinedDateTime(ev.timestamp)}
+                              </li>
+                            ))}
+                          </ol>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Remove Member Confirmation Dialog */}
       {removeTarget && (

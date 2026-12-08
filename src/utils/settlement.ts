@@ -45,9 +45,35 @@ export interface PairDetailSummary {
   payments: TripSettlementPayment[];
 }
 
+export interface SimplifiedTransfer {
+  fromMember: TripCrewMember;
+  toMember: TripCrewMember;
+  amountMinor: number;
+}
+
+export interface CategoryBreakdownItem {
+  category: string;
+  amountMinor: number;
+  percent: number;
+}
+
+export interface DayTrendItem {
+  dateKey: string;
+  label: string;
+  amountMinor: number;
+}
+
+export interface TripAnalysisReport {
+  totalCostMinor: number;
+  perPersonAvgMinor: number;
+  categoryBreakdown: CategoryBreakdownItem[];
+  dayWiseTrend: DayTrendItem[];
+}
+
 export interface SettlementSnapshot {
   baseCurrency: CurrencyCode;
   crewSummaries: CrewComparisonSummary[];
+  simplifiedTransfers: SimplifiedTransfer[];
   getPairDetail: (viewerMemberId: string, otherMemberId: string) => PairDetailSummary | null;
 }
 
@@ -80,6 +106,30 @@ export function computeSettlementSnapshot(
 
     const billAmountBase = toBase(exp.amountMinor);
     const shares = exp.shares ?? [];
+
+    // Direct Lend entries: fromMemberId lent billAmountBase to toMemberId
+    if (exp.category === 'Lend' && exp.lendDetails) {
+      const { fromMemberId, toMemberId } = exp.lendDetails;
+      if (!fromMemberId || !toMemberId || fromMemberId === toMemberId) {
+        continue;
+      }
+      paidByMember[fromMemberId] = (paidByMember[fromMemberId] ?? 0) + billAmountBase;
+      consumedByMember[toMemberId] = (consumedByMember[toMemberId] ?? 0) + billAmountBase;
+
+      const k = pairKey(toMemberId, fromMemberId);
+      grossDebt[k] = (grossDebt[k] ?? 0) + billAmountBase;
+      pairBills[k] = pairBills[k] ?? [];
+      pairBills[k].push({
+        expenseId: exp.id,
+        title: exp.title,
+        occurredAt: exp.occurredAt,
+        payerLabel: exp.lendDetails.fromMemberName || exp.payerName || 'Lender',
+        billAmountMinor: billAmountBase,
+        direction: 'you_owe',
+        impactMinor: billAmountBase,
+      });
+      continue;
+    }
 
     // 1. Track Paid per member
     const expPaidByMember: Record<string, number> = {};
@@ -285,9 +335,101 @@ export function computeSettlementSnapshot(
     };
   }
 
+  // Debt simplification: minimise number of transactions across all crew members
+  // Collapses circular debts (A -> B -> C -> A) using net balance matching
+  const debtors: Array<{ member: TripCrewMember; amount: number }> = [];
+  const creditors: Array<{ member: TripCrewMember; amount: number }> = [];
+
+  for (const s of crewSummaries) {
+    const net = s.totalToReceiveMinor - s.totalToPayMinor;
+    if (net > 0) {
+      creditors.push({ member: s.member, amount: net });
+    } else if (net < 0) {
+      debtors.push({ member: s.member, amount: -net });
+    }
+  }
+
+  debtors.sort((a, b) => b.amount - a.amount);
+  creditors.sort((a, b) => b.amount - a.amount);
+
+  const simplifiedTransfers: SimplifiedTransfer[] = [];
+  let dIdx = 0;
+  let cIdx = 0;
+  while (dIdx < debtors.length && cIdx < creditors.length) {
+    const d = debtors[dIdx];
+    const c = creditors[cIdx];
+    const pay = Math.min(d.amount, c.amount);
+    if (pay > 0) {
+      simplifiedTransfers.push({
+        fromMember: d.member,
+        toMember: c.member,
+        amountMinor: pay,
+      });
+    }
+    d.amount -= pay;
+    c.amount -= pay;
+    if (d.amount === 0) dIdx++;
+    if (c.amount === 0) cIdx++;
+  }
+
   return {
     baseCurrency,
     crewSummaries,
+    simplifiedTransfers,
     getPairDetail,
+  };
+}
+
+export function computeTripAnalysis(
+  baseCurrency: CurrencyCode,
+  crew: TripCrewMember[],
+  groupExpenses: TripExpense[]
+): TripAnalysisReport {
+  const sharedNonLend = groupExpenses.filter(
+    (e) => e.scope === 'group' && e.category !== 'Lend'
+  );
+
+  let totalCostMinor = 0;
+  const byCategory: Record<string, number> = {};
+  const byDay: Record<string, number> = {};
+
+  for (const exp of sharedNonLend) {
+    const amt = convertMinorCurrency(exp.amountMinor, exp.currency ?? baseCurrency, baseCurrency);
+    totalCostMinor += amt;
+    byCategory[exp.category] = (byCategory[exp.category] ?? 0) + amt;
+
+    const d = new Date(exp.occurredAt);
+    const dateKey = Number.isNaN(d.getTime())
+      ? 'Unknown'
+      : d.toISOString().slice(0, 10);
+    byDay[dateKey] = (byDay[dateKey] ?? 0) + amt;
+  }
+
+  const activeCount = Math.max(1, crew.filter((m) => !m.leftAt).length || crew.length);
+  const perPersonAvgMinor = Math.round(totalCostMinor / activeCount);
+
+  const categoryBreakdown: CategoryBreakdownItem[] = Object.entries(byCategory)
+    .map(([category, amountMinor]) => ({
+      category,
+      amountMinor,
+      percent: totalCostMinor > 0 ? Math.round((amountMinor / totalCostMinor) * 100) : 0,
+    }))
+    .sort((a, b) => b.amountMinor - a.amountMinor);
+
+  const dayWiseTrend: DayTrendItem[] = Object.entries(byDay)
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([dateKey, amountMinor]) => {
+      const parsed = new Date(dateKey);
+      const label = Number.isNaN(parsed.getTime())
+        ? dateKey
+        : parsed.toLocaleDateString('en-GB', { day: '2-digit', month: 'short' });
+      return { dateKey, label, amountMinor };
+    });
+
+  return {
+    totalCostMinor,
+    perPersonAvgMinor,
+    categoryBreakdown,
+    dayWiseTrend,
   };
 }

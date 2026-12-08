@@ -129,14 +129,10 @@ export function SpendingScreen({
     return m ? getCrewIdentityColor(m.colorIndex, currentTheme) : undefined;
   }
 
-  const myCrewMember = useMemo(() => {
-    const handle = `@${viewerId}`.toLowerCase();
-    return (
-      crew.find(
-        (m) => m.name.toLowerCase() === handle || m.name.toLowerCase() === viewerId.toLowerCase()
-      ) ?? null
-    );
-  }, [crew, viewerId]);
+  const myCrewMember = useMemo(
+    () => tripRepository.findCrewMemberForViewer(crew, viewerId),
+    [crew, viewerId]
+  );
 
   function formatAmountForView(amountMinor: number, expCurrency: CurrencyCode): string {
     if (displayMode === 'converted') {
@@ -191,6 +187,7 @@ export function SpendingScreen({
       currency: CurrencyCode;
     }> = [];
     for (const exp of filteredGroupExpenses) {
+      if (exp.category === 'Lend') continue;
       const share = exp.shares?.find(
         (s) => s.memberId === myCrewMember.id && s.included
       );
@@ -204,6 +201,60 @@ export function SpendingScreen({
     }
     return rows;
   }, [filteredGroupExpenses, myCrewMember, baseCurrency]);
+
+  const myLendRows = useMemo(() => {
+    if (!myCrewMember) return [];
+    const rows: Array<{
+      expense: TripExpense;
+      role: 'lent' | 'borrowed';
+      otherName: string;
+      amountMinor: number;
+      currency: CurrencyCode;
+    }> = [];
+    for (const exp of filteredGroupExpenses) {
+      if (exp.category !== 'Lend' || !exp.lendDetails) continue;
+      const { fromMemberId, fromMemberName, toMemberId, toMemberName } = exp.lendDetails;
+      if (fromMemberId === toMemberId) continue;
+      if (fromMemberId === myCrewMember.id) {
+        rows.push({
+          expense: exp,
+          role: 'lent',
+          otherName: toMemberName,
+          amountMinor: exp.amountMinor,
+          currency: exp.currency ?? baseCurrency,
+        });
+      } else if (toMemberId === myCrewMember.id) {
+        rows.push({
+          expense: exp,
+          role: 'borrowed',
+          otherName: fromMemberName,
+          amountMinor: exp.amountMinor,
+          currency: exp.currency ?? baseCurrency,
+        });
+      }
+    }
+    return rows;
+  }, [filteredGroupExpenses, myCrewMember, baseCurrency]);
+
+  const myLentLabel = useMemo(
+    () =>
+      sumExpensesLabel(
+        myLendRows
+          .filter((r) => r.role === 'lent')
+          .map((r) => ({ amountMinor: r.amountMinor, currency: r.currency }))
+      ),
+    [myLendRows, displayMode, targetCurrency, baseCurrency]
+  );
+
+  const myBorrowedLabel = useMemo(
+    () =>
+      sumExpensesLabel(
+        myLendRows
+          .filter((r) => r.role === 'borrowed')
+          .map((r) => ({ amountMinor: r.amountMinor, currency: r.currency }))
+      ),
+    [myLendRows, displayMode, targetCurrency, baseCurrency]
+  );
 
   const myGroupShareLabel = useMemo(
     () =>
@@ -245,12 +296,28 @@ export function SpendingScreen({
   const myCombinedRows = useMemo(() => {
     const list: Array<
       | { kind: 'group-share'; expense: TripExpense; amountMinor: number; occurredAt: string }
+      | {
+          kind: 'lend';
+          expense: TripExpense;
+          role: 'lent' | 'borrowed';
+          otherName: string;
+          amountMinor: number;
+          occurredAt: string;
+        }
       | { kind: 'private'; expense: TripExpense; amountMinor: number; occurredAt: string }
     > = [
       ...myGroupShareRows.map((r) => ({
         kind: 'group-share' as const,
         expense: r.expense,
         amountMinor: r.myShareMinor,
+        occurredAt: r.expense.occurredAt,
+      })),
+      ...myLendRows.map((r) => ({
+        kind: 'lend' as const,
+        expense: r.expense,
+        role: r.role,
+        otherName: r.otherName,
+        amountMinor: r.amountMinor,
         occurredAt: r.expense.occurredAt,
       })),
       ...filteredPersonalExpenses.map((e) => ({
@@ -263,12 +330,13 @@ export function SpendingScreen({
     return list.sort(
       (a, b) => new Date(b.occurredAt).getTime() - new Date(a.occurredAt).getTime()
     );
-  }, [myGroupShareRows, filteredPersonalExpenses]);
+  }, [myGroupShareRows, myLendRows, filteredPersonalExpenses]);
 
   const memberBreakdowns = useMemo(() => {
     return crew.map((member) => {
       const items: Array<{ amountMinor: number; currency: CurrencyCode }> = [];
       for (const exp of filteredGroupExpenses) {
+        if (exp.category === 'Lend') continue;
         const share = exp.shares?.find(
           (s) => s.memberId === member.id && s.included
         );
@@ -322,6 +390,7 @@ export function SpendingScreen({
         </button>
         <span className="preview-badge">
           {trip.name} · {baseCurrency}
+          {trip.status === 'completed' ? ' · Closed' : ''}
         </span>
       </div>
 
@@ -425,20 +494,35 @@ export function SpendingScreen({
           </span>
         </div>
       ) : (
-        <div className="my-totals-grid">
-          <div className="my-total-box">
-            <span className="my-total-label">My group share</span>
-            <strong className="my-total-val tabular-nums">{myGroupShareLabel}</strong>
+        <>
+          <div className="my-totals-grid">
+            <div className="my-total-box">
+              <span className="my-total-label">My group share</span>
+              <strong className="my-total-val tabular-nums">{myGroupShareLabel}</strong>
+            </div>
+            <div className="my-total-box">
+              <span className="my-total-label">My personal spending</span>
+              <strong className="my-total-val tabular-nums">{myPersonalLabel}</strong>
+            </div>
+            <div className="my-total-box my-total-box--highlight">
+              <span className="my-total-label">{myTotalLabelPrefix} total</span>
+              <strong className="my-total-val tabular-nums">{myGrandTotalLabel}</strong>
+            </div>
           </div>
-          <div className="my-total-box">
-            <span className="my-total-label">My personal spending</span>
-            <strong className="my-total-val tabular-nums">{myPersonalLabel}</strong>
-          </div>
-          <div className="my-total-box my-total-box--highlight">
-            <span className="my-total-label">{myTotalLabelPrefix} total</span>
-            <strong className="my-total-val tabular-nums">{myGrandTotalLabel}</strong>
-          </div>
-        </div>
+          {myLendRows.length > 0 && (
+            <div
+              className="ledger-summary-strip"
+              style={{ marginTop: '-4px', marginBottom: '10px', fontSize: '12.5px' }}
+            >
+              <span className="lend-text-green tabular-nums" style={{ fontWeight: 700 }}>
+                Lent: +{myLentLabel}
+              </span>
+              <span className="lend-text-red tabular-nums" style={{ fontWeight: 700 }}>
+                Borrowed: -{myBorrowedLabel}
+              </span>
+            </div>
+          )}
+        </>
       )}
 
       {/* Ledger Rows */}
@@ -794,6 +878,47 @@ export function SpendingScreen({
               ) : (
                 myCombinedRows.map((row) => {
                   const expCurrency = row.expense.currency ?? baseCurrency;
+                  if (row.kind === 'lend') {
+                    const isLent = row.role === 'lent';
+                    return (
+                      <article key={`lend-my-${row.expense.id}`} className="expense-card">
+                        <div className="expense-card-top">
+                          <div style={{ minWidth: 0, flex: 1 }}>
+                            <div className="expense-meta-line">
+                              <span
+                                className={`my-share-badge ${isLent ? 'lend-text-green' : 'lend-text-red'}`}
+                                style={{ fontWeight: 700 }}
+                              >
+                                {isLent ? `Lent to ${row.otherName}` : `Borrowed from ${row.otherName}`}
+                              </span>
+                              <span>· Lend</span>
+                              <span>· {formatExpenseDateTime(row.occurredAt)}</span>
+                            </div>
+                            <h3 className="expense-title">{row.expense.title}</h3>
+                            {row.expense.note && (
+                              <div className="expense-sub-line">{row.expense.note}</div>
+                            )}
+                          </div>
+
+                          <div className="expense-right-col">
+                            <div
+                              className={`expense-amount tabular-nums ${isLent ? 'lend-text-green' : 'lend-text-red'}`}
+                            >
+                              {isLent ? '+' : '-'}
+                              {formatAmountForView(row.amountMinor, expCurrency)}
+                            </div>
+                            <button
+                              type="button"
+                              className="view-split-btn"
+                              onClick={() => jumpToGroupBill(row.expense.id)}
+                            >
+                              View shared bill
+                            </button>
+                          </div>
+                        </div>
+                      </article>
+                    );
+                  }
                   return row.kind === 'group-share' ? (
                     <article key={`share-${row.expense.id}`} className="expense-card">
                       <div className="expense-card-top">
@@ -909,15 +1034,17 @@ export function SpendingScreen({
       )}
 
       {/* Fixed Bottom-Right + Add Expense Button */}
-      <button
-        type="button"
-        className="spending-fab-add"
-        onClick={openNewExpense}
-        aria-label="Add Expense"
-      >
-        <Plus size={18} strokeWidth={2.4} />
-        <span>Add Expense</span>
-      </button>
+      {trip.status !== 'completed' && !tripRepository.getViewerLeftAt(trip.id) && (
+        <button
+          type="button"
+          className="spending-fab-add"
+          onClick={openNewExpense}
+          aria-label="Add Expense"
+        >
+          <Plus size={18} strokeWidth={2.4} />
+          <span>Add Expense</span>
+        </button>
+      )}
 
       {sheetOpen && (
         <ExpenseFormSheet

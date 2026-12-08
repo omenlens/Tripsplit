@@ -341,6 +341,34 @@ export async function removeOnlineCrewMemberRpc(
   return { ok: true };
 }
 
+export async function leaveOnlineTripRpc(
+  supabase: SupabaseClient,
+  tripId: string
+): Promise<{ ok: boolean; leftAt?: string; error?: string }> {
+  const { data, error } = await supabase.rpc('leave_trip', {
+    p_trip_id: tripId,
+  });
+  if (error) return { ok: false, error: error.message };
+  const res = data as { ok?: boolean; left_at?: string; error?: string } | null;
+  if (!res?.ok) return { ok: false, error: res?.error ?? 'Could not leave trip.' };
+  return { ok: true, leftAt: res.left_at };
+}
+
+export async function transferAdminAndLeaveRpc(
+  supabase: SupabaseClient,
+  tripId: string,
+  newAdminMemberId: string
+): Promise<{ ok: boolean; leftAt?: string; error?: string }> {
+  const { data, error } = await supabase.rpc('transfer_admin_and_leave', {
+    p_trip_id: tripId,
+    p_new_admin_member_id: newAdminMemberId,
+  });
+  if (error) return { ok: false, error: error.message };
+  const res = data as { ok?: boolean; left_at?: string; error?: string } | null;
+  if (!res?.ok) return { ok: false, error: res?.error ?? 'Could not transfer admin and leave.' };
+  return { ok: true, leftAt: res.left_at };
+}
+
 export function subscribeOnlineTrips(
   supabase: SupabaseClient,
   getToken: () => Promise<string | null>,

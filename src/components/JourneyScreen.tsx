@@ -88,6 +88,20 @@ interface JourneyScreenProps {
   onTripUpdated: () => void;
 }
 
+function computeStayDuration(arrival?: string, departure?: string): string | null {
+  if (!arrival || !departure) return null;
+  const a = new Date(arrival).getTime();
+  const d = new Date(departure).getTime();
+  if (Number.isNaN(a) || Number.isNaN(d) || d <= a) return null;
+  const totalMins = Math.round((d - a) / 60000);
+  const days = Math.floor(totalMins / (60 * 24));
+  const hours = Math.floor((totalMins % (60 * 24)) / 60);
+  const mins = totalMins % 60;
+  if (days > 0) return hours > 0 ? `${days}d ${hours}h stay` : `${days}d stay`;
+  if (hours > 0) return mins > 0 ? `${hours}h ${mins}m stay` : `${hours}h stay`;
+  return `${mins}m stay`;
+}
+
 export function JourneyScreen({
   trip,
   isExiting,
@@ -122,6 +136,9 @@ export function JourneyScreen({
   // Edit Location modal state
   const [editingNode, setEditingNode] = useState<ItineraryNode | null>(null);
   const [searchDraft, setSearchDraft] = useState('');
+  const [arrivalDraft, setArrivalDraft] = useState('');
+  const [departureDraft, setDepartureDraft] = useState('');
+  const [noteDraft, setNoteDraft] = useState('');
   const [candidates, setCandidates] = useState<PlaceCandidate[]>([]);
   const [searchingPlaces, setSearchingPlaces] = useState(false);
 
@@ -433,6 +450,9 @@ export function JourneyScreen({
   async function openEditLocation(node: ItineraryNode, initialCandidates: PlaceCandidate[] = []) {
     setEditingNode(node);
     setSearchDraft(node.name);
+    setArrivalDraft(node.arrivalTime ?? '');
+    setDepartureDraft(node.departureTime ?? '');
+    setNoteDraft(node.note ?? '');
     if (initialCandidates.length > 0) {
       setCandidates(initialCandidates);
     } else {
@@ -833,6 +853,18 @@ export function JourneyScreen({
                         ? ' · Location needs check'
                         : ''}
                   </div>
+                  {(item.node.arrivalTime || item.node.departureTime || item.node.note) && (
+                    <div style={{ fontSize: '11.5px', color: 'var(--route)', marginTop: '3px', fontWeight: 500 }}>
+                      {item.node.arrivalTime ? `Arr: ${item.node.arrivalTime.replace('T', ' ')}` : ''}
+                      {item.node.arrivalTime && item.node.departureTime ? ' · ' : ''}
+                      {item.node.departureTime ? `Dep: ${item.node.departureTime.replace('T', ' ')}` : ''}
+                      {(() => {
+                        const dur = computeStayDuration(item.node.arrivalTime, item.node.departureTime);
+                        return dur ? ` (${dur})` : '';
+                      })()}
+                      {item.node.note ? ` · ${item.node.note}` : ''}
+                    </div>
+                  )}
                 </div>
 
                 <button
@@ -998,6 +1030,77 @@ export function JourneyScreen({
                 ))
               )}
             </div>
+            {editingNode.role === 'Stop' && (
+              <div
+                style={{
+                  marginTop: '12px',
+                  paddingTop: '12px',
+                  borderTop: '1px solid var(--border-warm)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '8px',
+                }}
+              >
+                <div style={{ fontSize: '12px', fontWeight: 700, color: 'var(--ink-muted)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                  Stop timing &amp; notes
+                </div>
+                <div className="field-row-2">
+                  <div className="field-group" style={{ marginBottom: 0 }}>
+                    <label className="field-label" htmlFor="stop-arrival">
+                      Planned arrival
+                    </label>
+                    <input
+                      id="stop-arrival"
+                      type="datetime-local"
+                      className="field-input"
+                      value={arrivalDraft}
+                      onChange={(e) => setArrivalDraft(e.target.value)}
+                    />
+                  </div>
+                  <div className="field-group" style={{ marginBottom: 0 }}>
+                    <label className="field-label" htmlFor="stop-departure">
+                      Planned departure
+                    </label>
+                    <input
+                      id="stop-departure"
+                      type="datetime-local"
+                      className="field-input"
+                      value={departureDraft}
+                      onChange={(e) => setDepartureDraft(e.target.value)}
+                    />
+                  </div>
+                </div>
+                <div className="field-group" style={{ marginBottom: 0 }}>
+                  <label className="field-label" htmlFor="stop-note">
+                    Notes
+                  </label>
+                  <input
+                    id="stop-note"
+                    type="text"
+                    className="field-input"
+                    placeholder="e.g. Hotel check-in, local food spots…"
+                    value={noteDraft}
+                    onChange={(e) => setNoteDraft(e.target.value)}
+                  />
+                </div>
+                <button
+                  type="button"
+                  className="primary-btn"
+                  style={{ marginTop: '2px' }}
+                  onClick={() => {
+                    tripRepository.updateStopDetails(trip.id, editingNode.targetKey, {
+                      arrivalTime: arrivalDraft,
+                      departureTime: departureDraft,
+                      note: noteDraft,
+                    });
+                    setEditingNode(null);
+                    onTripUpdated();
+                  }}
+                >
+                  Save stop details
+                </button>
+              </div>
+            )}
           </div>
         </div>
       )}

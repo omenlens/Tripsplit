@@ -44,6 +44,16 @@ export interface TripCrewMember {
   createdAt: string;
 }
 
+export interface TripCrewHistoryEvent {
+  id: string;
+  tripId: string;
+  memberId: string;
+  name: string;
+  colorIndex: number;
+  action: 'joined' | 'left' | 'rejoined' | 'removed';
+  timestamp: string;
+}
+
 export type ExpenseCategory =
   | 'Stay'
   | 'Food'

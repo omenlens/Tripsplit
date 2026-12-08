@@ -13,6 +13,7 @@ import type {
   ThemeMode,
   TravelLegMode,
   Trip,
+  TripCrewHistoryEvent,
   TripCrewMember,
   TripExpense,
   TripNotice,
@@ -31,6 +32,7 @@ const STORAGE_KEYS = {
   todos: 'tripsplit.v1.todos',
   notices: 'tripsplit.v1.notices',
   crew: 'tripsplit.v1.crew',
+  crewHistory: 'tripsplit.v1.crew_history',
   expenses: 'tripsplit.v1.expenses',
   deletedExpenseAudit: 'tripsplit.v1.deleted_expense_audit',
   settlements: 'tripsplit.v1.settlement_payments',
@@ -46,8 +48,9 @@ let activeOnlineUsername: string | null = null;
 let activeOnlineSupabase: SupabaseClient | null = null;
 
 function resolveStorageKey(key: string): string {
-  if (!activeOnlineUserId) return key;
-  // Theme and browser-only labels stay shared; trip data is scoped per online user
+  // Only isolate per-user cache when Supabase online sync is active;
+  // when running locally without Supabase, share localStorage so multi-user join works on localhost.
+  if (!activeOnlineUserId || !activeOnlineSupabase) return key;
   if (key === STORAGE_KEYS.theme) return key;
   return `${key}::online::${activeOnlineUserId}`;
 }
@@ -56,7 +59,14 @@ function safeReadJson<T>(key: string, fallback: T): T {
   try {
     const raw = window.localStorage.getItem(resolveStorageKey(key));
     if (!raw) return fallback;
-    return JSON.parse(raw) as T;
+    const parsed = JSON.parse(raw) as unknown;
+    if (Array.isArray(fallback) && !Array.isArray(parsed)) {
+      if (parsed && typeof parsed === 'object') {
+        return Object.values(parsed as Record<string, unknown>).flat() as unknown as T;
+      }
+      return fallback;
+    }
+    return parsed as T;
   } catch {
     return fallback;
   }
@@ -71,8 +81,8 @@ function safeWriteJson<T>(key: string, value: T): void {
 }
 
 function ensureSeeded(): void {
-  // Never seed mock trips into an authenticated online account
-  if (activeOnlineUserId) return;
+  // Never seed mock trips into an authenticated Supabase online account
+  if (activeOnlineUserId && activeOnlineSupabase) return;
   try {
     const alreadyInit = window.localStorage.getItem(STORAGE_KEYS.initialized);
     if (!alreadyInit) {
@@ -159,14 +169,23 @@ export const tripRepository = {
     ensureSeeded();
     const allTrips = safeReadJson<Trip[]>(STORAGE_KEYS.trips, []);
     const hiddenIds = new Set(this.getHiddenTripIds());
-    const visible = allTrips.filter((t) => !hiddenIds.has(t.id));
+    const visible = allTrips
+      .filter((t) => !hiddenIds.has(t.id))
+      .map((t) => (t.joinCode ? t : { ...t, joinCode: t.id }));
     return sortTripsForDisplay(visible);
   },
 
   getTripById(tripId: string): Trip | null {
     ensureSeeded();
     const allTrips = safeReadJson<Trip[]>(STORAGE_KEYS.trips, []);
-    return allTrips.find((t) => t.id.toUpperCase() === tripId.toUpperCase()) ?? null;
+    const target = tripId.trim().toUpperCase();
+    const found =
+      allTrips.find(
+        (t) =>
+          t.id.toUpperCase() === target ||
+          (t.joinCode && t.joinCode.toUpperCase() === target)
+      ) ?? null;
+    return found ? (found.joinCode ? found : { ...found, joinCode: found.id }) : null;
   },
 
   createTrip(input: CreateTripInput): Trip {
@@ -176,6 +195,10 @@ export const tripRepository = {
     while (existing.some((t) => t.id === id)) {
       id = generateTripId(input.name);
     }
+
+    const nowIso = new Date().toISOString();
+    const adminId = this.getCurrentViewerId();
+    const adminHandle = `@${this.getCurrentUsername().replace(/^@+/, '')}`;
 
     const newTrip: Trip = {
       id,
@@ -188,13 +211,44 @@ export const tripRepository = {
       startDate: input.startDate,
       endDate: input.endDate,
       baseCurrency: input.baseCurrency || 'INR',
-      adminUsername: CURRENT_USER.username,
+      adminUsername: adminId,
+      joinCode: id,
+      isOpen: true,
       theme: inferTheme(input.startLocation, input.endLocation, input.name),
-      createdAt: new Date().toISOString(),
+      createdAt: nowIso,
     };
 
     const next = [newTrip, ...existing];
     safeWriteJson(STORAGE_KEYS.trips, next);
+
+    // Seed Admin as active crew member immediately (stored as flat TripCrewMember[])
+    const allCrew = safeReadJson<TripCrewMember[]>(STORAGE_KEYS.crew, []);
+    const adminMember: TripCrewMember = {
+      id: `crew-${newTrip.id}-admin`,
+      tripId: newTrip.id,
+      userId: adminId,
+      name: adminHandle,
+      colorIndex: 0,
+      isAdmin: true,
+      isAccountMember: true,
+      joinedAt: nowIso,
+      createdAt: nowIso,
+    };
+    safeWriteJson(STORAGE_KEYS.crew, [...allCrew, adminMember]);
+    const allHist = safeReadJson<TripCrewHistoryEvent[]>(STORAGE_KEYS.crewHistory, []);
+    safeWriteJson(STORAGE_KEYS.crewHistory, [
+      ...allHist,
+      {
+        id: `hist-${newTrip.id}-admin`,
+        tripId: newTrip.id,
+        memberId: adminMember.id,
+        name: adminMember.name,
+        colorIndex: 0,
+        action: 'joined',
+        timestamp: nowIso,
+      },
+    ]);
+
     return newTrip;
   },
 
@@ -299,6 +353,21 @@ export const tripRepository = {
     return this.getCurrentViewerId();
   },
 
+  findCrewMemberForViewer(
+    crew: TripCrewMember[],
+    viewerId: string = tripRepository.getCurrentViewerId(),
+    username: string = tripRepository.getCurrentUsername()
+  ): TripCrewMember | null {
+    const v = viewerId.trim().toLowerCase();
+    const u = username.trim().replace(/^@+/, '').toLowerCase();
+    return (
+      crew.find((m) => m.userId?.toLowerCase() === v) ??
+      crew.find((m) => m.name.toLowerCase() === `@${u}` || m.name.toLowerCase() === u) ??
+      crew.find((m) => m.name.toLowerCase() === `@${v}` || m.name.toLowerCase() === v) ??
+      null
+    );
+  },
+
   getBrowserOnlyTripsCount(): number {
     try {
       const raw = window.localStorage.getItem(STORAGE_KEYS.trips);
@@ -313,7 +382,7 @@ export const tripRepository = {
   hydrateOnlineSnapshot(snapshot: OnlineSnapshot): void {
     if (!activeOnlineUserId) return;
     safeWriteJson(STORAGE_KEYS.trips, snapshot.trips);
-    safeWriteJson(STORAGE_KEYS.crew, snapshot.crewByTrip);
+    safeWriteJson(STORAGE_KEYS.crew, Object.values(snapshot.crewByTrip).flat());
     safeWriteJson(
       STORAGE_KEYS.expenses,
       Object.values(snapshot.expensesByTrip).flat()
@@ -379,10 +448,16 @@ export const tripRepository = {
     }
   },
 
-  // Trip To-do List: scoped per tripId
+  // Trip To-do List: scoped per tripId (filtered up to leftAt if viewer left)
   getTodos(tripId: string): TripTodoItem[] {
     const allTodos = safeReadJson<TripTodoItem[]>(STORAGE_KEYS.todos, []);
-    return allTodos.filter((item) => item.tripId === tripId);
+    const leftAt = this.getViewerLeftAt(tripId);
+    const leftMs = leftAt ? new Date(leftAt).getTime() : null;
+    return allTodos.filter((item) => {
+      if (item.tripId !== tripId) return false;
+      if (leftMs !== null && new Date(item.createdAt).getTime() > leftMs) return false;
+      return true;
+    });
   },
 
   addTodo(tripId: string, rawText: string): TripTodoItem[] {
@@ -441,11 +516,17 @@ export const tripRepository = {
     return this.getTodos(tripId);
   },
 
-  // Trip Bulletin Notices: scoped per tripId, oldest first
+  // Trip Bulletin Notices: scoped per tripId, oldest first (filtered up to leftAt if viewer left)
   getNotices(tripId: string): TripNotice[] {
     const allNotices = safeReadJson<TripNotice[]>(STORAGE_KEYS.notices, []);
+    const leftAt = this.getViewerLeftAt(tripId);
+    const leftMs = leftAt ? new Date(leftAt).getTime() : null;
     return allNotices
-      .filter((n) => n.tripId === tripId)
+      .filter((n) => {
+        if (n.tripId !== tripId) return false;
+        if (leftMs !== null && new Date(n.createdAt).getTime() > leftMs) return false;
+        return true;
+      })
       .sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
   },
 
@@ -694,24 +775,73 @@ export const tripRepository = {
     }
 
     const nowIso = new Date().toISOString();
-    const cleanDisplay = displayName.trim() || `@${viewerId}`;
-    const newMember: TripCrewMember = {
-      id: `crew-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      tripId: targetTrip.id,
-      userId: viewerId,
-      name: cleanDisplay,
-      colorIndex: tripCrew.length % 5,
-      isAdmin: false,
-      isAccountMember: true,
-      joinedAt: nowIso,
-      createdAt: nowIso,
-    };
+    const cleanDisplay = displayName.trim() || `@${this.getCurrentUsername().replace(/^@+/, '')}`;
+    const existingLeft = tripCrew.find(
+      (m) =>
+        Boolean(m.leftAt) &&
+        (m.userId?.toLowerCase() === viewerId.toLowerCase() ||
+          m.name.toLowerCase() === normalizedHandle)
+    );
 
     const currentStoredCrew = safeReadJson<TripCrewMember[]>(STORAGE_KEYS.crew, []);
-    // Ensure seeded crew is persisted before appending
+    // Ensure seeded crew is persisted before appending/updating
     const existingTripIds = new Set(currentStoredCrew.map((c) => c.id));
     const missingSeeded = tripCrew.filter((c) => !existingTripIds.has(c.id));
-    safeWriteJson(STORAGE_KEYS.crew, [...currentStoredCrew, ...missingSeeded, newMember]);
+    const baseCrew = [...currentStoredCrew, ...missingSeeded];
+
+    if (existingLeft) {
+      const updatedCrew = baseCrew.map((m) =>
+        m.id === existingLeft.id
+          ? {
+              ...m,
+              name: cleanDisplay,
+              userId: viewerId,
+              joinedAt: nowIso,
+              leftAt: undefined,
+            }
+          : m
+      );
+      safeWriteJson(STORAGE_KEYS.crew, updatedCrew);
+      const allHist = safeReadJson<TripCrewHistoryEvent[]>(STORAGE_KEYS.crewHistory, []);
+      safeWriteJson(STORAGE_KEYS.crewHistory, [
+        ...allHist,
+        {
+          id: `hist-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          tripId: targetTrip.id,
+          memberId: existingLeft.id,
+          name: cleanDisplay,
+          colorIndex: existingLeft.colorIndex,
+          action: 'rejoined',
+          timestamp: nowIso,
+        },
+      ]);
+    } else {
+      const newMember: TripCrewMember = {
+        id: `crew-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        tripId: targetTrip.id,
+        userId: viewerId,
+        name: cleanDisplay,
+        colorIndex: tripCrew.length % 5,
+        isAdmin: false,
+        isAccountMember: true,
+        joinedAt: nowIso,
+        createdAt: nowIso,
+      };
+      safeWriteJson(STORAGE_KEYS.crew, [...baseCrew, newMember]);
+      const allHist = safeReadJson<TripCrewHistoryEvent[]>(STORAGE_KEYS.crewHistory, []);
+      safeWriteJson(STORAGE_KEYS.crewHistory, [
+        ...allHist,
+        {
+          id: `hist-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          tripId: targetTrip.id,
+          memberId: newMember.id,
+          name: newMember.name,
+          colorIndex: newMember.colorIndex,
+          action: 'joined',
+          timestamp: nowIso,
+        },
+      ]);
+    }
 
     // Sync currentTravellers
     const allTrips = safeReadJson<Trip[]>(STORAGE_KEYS.trips, []);
@@ -752,6 +882,19 @@ export const tripRepository = {
       m.id === memberId && m.tripId === tripId ? { ...m, leftAt: nowIso } : m
     );
     safeWriteJson(STORAGE_KEYS.crew, nextAll);
+    const allHist = safeReadJson<TripCrewHistoryEvent[]>(STORAGE_KEYS.crewHistory, []);
+    safeWriteJson(STORAGE_KEYS.crewHistory, [
+      ...allHist,
+      {
+        id: `hist-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        tripId,
+        memberId: target.id,
+        name: target.name,
+        colorIndex: target.colorIndex,
+        action: 'removed',
+        timestamp: nowIso,
+      },
+    ]);
 
     const nextActive = nextAll.filter(
       (m) => m.tripId === tripId && !m.leftAt && (m.isAdmin || m.isAccountMember || m.name.startsWith('@'))
@@ -778,6 +921,199 @@ export const tripRepository = {
     );
     if (matching.length === 0) return false;
     return matching.every((m) => Boolean(m.leftAt));
+  },
+
+  getViewerLeftAt(
+    tripId: string,
+    viewerId: string = tripRepository.getCurrentViewerId()
+  ): string | null {
+    const tripCrew = this.getCrew(tripId);
+    const member = this.findCrewMemberForViewer(tripCrew, viewerId);
+    if (!member || !member.leftAt) return null;
+    return member.leftAt;
+  },
+
+  leaveTrip(
+    tripId: string,
+    viewerId: string = tripRepository.getCurrentViewerId()
+  ): { ok: boolean; leftAt?: string; error?: string } {
+    const trip = this.getTripById(tripId);
+    if (!trip) return { ok: false, error: 'Trip not found.' };
+    if (trip.adminUsername.toLowerCase() === viewerId.toLowerCase()) {
+      return { ok: false, error: 'The Trip Admin cannot leave their own trip.' };
+    }
+
+    const tripCrew = this.getCrew(tripId);
+    const target = this.findCrewMemberForViewer(tripCrew, viewerId);
+    if (!target) {
+      return { ok: false, error: 'You are not a crew member of this trip.' };
+    }
+    if (target.leftAt) {
+      return { ok: true, leftAt: target.leftAt };
+    }
+
+    const nowIso = new Date().toISOString();
+    const allCrew = safeReadJson<TripCrewMember[]>(STORAGE_KEYS.crew, []);
+    const missingSeeded = tripCrew.filter((m) => !allCrew.some((c) => c.id === m.id));
+    const nextAll = [...allCrew, ...missingSeeded].map((m) =>
+      m.id === target.id && m.tripId === tripId ? { ...m, leftAt: nowIso } : m
+    );
+    safeWriteJson(STORAGE_KEYS.crew, nextAll);
+    const allHist = safeReadJson<TripCrewHistoryEvent[]>(STORAGE_KEYS.crewHistory, []);
+    safeWriteJson(STORAGE_KEYS.crewHistory, [
+      ...allHist,
+      {
+        id: `hist-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        tripId,
+        memberId: target.id,
+        name: target.name,
+        colorIndex: target.colorIndex,
+        action: 'left',
+        timestamp: nowIso,
+      },
+    ]);
+
+    const nextActive = nextAll.filter(
+      (m) =>
+        m.tripId === tripId &&
+        !m.leftAt &&
+        (m.isAdmin || m.isAccountMember || m.name.startsWith('@'))
+    );
+    const allTrips = safeReadJson<Trip[]>(STORAGE_KEYS.trips, []);
+    const updatedTrips = allTrips.map((t) =>
+      t.id === tripId ? { ...t, currentTravellers: Math.max(1, nextActive.length) } : t
+    );
+    safeWriteJson(STORAGE_KEYS.trips, updatedTrips);
+
+    return { ok: true, leftAt: nowIso };
+  },
+
+  transferAdminAndLeaveTrip(
+    tripId: string,
+    newAdminMemberId: string,
+    actorViewerId: string = tripRepository.getCurrentViewerId()
+  ): { ok: boolean; leftAt?: string; error?: string } {
+    const trip = this.getTripById(tripId);
+    if (!trip) return { ok: false, error: 'Trip not found.' };
+    if (trip.adminUsername.toLowerCase() !== actorViewerId.toLowerCase()) {
+      return { ok: false, error: 'Only the current Admin can transfer Admin.' };
+    }
+
+    const tripCrew = this.getCrew(tripId);
+    const currentAdmin = this.findCrewMemberForViewer(tripCrew, actorViewerId);
+    const nextAdmin = tripCrew.find(
+      (m) => m.id === newAdminMemberId && !m.leftAt && m.id !== currentAdmin?.id
+    );
+    if (!currentAdmin || !nextAdmin) {
+      return { ok: false, error: 'Select an active crewmate to become the new Admin.' };
+    }
+
+    const nowIso = new Date().toISOString();
+    const nextAdminId = (nextAdmin.userId || nextAdmin.name.replace(/^@+/, '')).trim();
+    const allCrew = safeReadJson<TripCrewMember[]>(STORAGE_KEYS.crew, []);
+    const missingSeeded = tripCrew.filter((m) => !allCrew.some((c) => c.id === m.id));
+    const nextAll = [...allCrew, ...missingSeeded].map((m) => {
+      if (m.tripId !== tripId) return m;
+      if (m.id === nextAdmin.id) return { ...m, isAdmin: true };
+      if (m.id === currentAdmin.id) return { ...m, isAdmin: false, leftAt: nowIso };
+      return m;
+    });
+    safeWriteJson(STORAGE_KEYS.crew, nextAll);
+
+    const allHist = safeReadJson<TripCrewHistoryEvent[]>(STORAGE_KEYS.crewHistory, []);
+    safeWriteJson(STORAGE_KEYS.crewHistory, [
+      ...allHist,
+      {
+        id: `hist-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        tripId,
+        memberId: currentAdmin.id,
+        name: currentAdmin.name,
+        colorIndex: currentAdmin.colorIndex,
+        action: 'left',
+        timestamp: nowIso,
+      },
+    ]);
+
+    const nextActiveCount = nextAll.filter(
+      (m) =>
+        m.tripId === tripId &&
+        !m.leftAt &&
+        (m.isAdmin || m.isAccountMember || m.name.startsWith('@'))
+    ).length;
+
+    const allTrips = safeReadJson<Trip[]>(STORAGE_KEYS.trips, []);
+    const updatedTrips = allTrips.map((t) =>
+      t.id === tripId
+        ? {
+            ...t,
+            adminUsername: nextAdminId,
+            currentTravellers: Math.max(1, nextActiveCount),
+          }
+        : t
+    );
+    safeWriteJson(STORAGE_KEYS.trips, updatedTrips);
+
+    return { ok: true, leftAt: nowIso };
+  },
+
+  getCrewHistory(tripId: string): {
+    members: TripCrewMember[];
+    events: TripCrewHistoryEvent[];
+  } {
+    const tripCrew = this.getCrew(tripId).filter(
+      (m) => m.isAdmin || m.isAccountMember || m.name.startsWith('@')
+    );
+    const orderedMembers = [...tripCrew].sort(
+      (a, b) =>
+        new Date(a.createdAt || a.joinedAt || 0).getTime() -
+        new Date(b.createdAt || b.joinedAt || 0).getTime()
+    );
+
+    const storedEvents = safeReadJson<TripCrewHistoryEvent[]>(
+      STORAGE_KEYS.crewHistory,
+      []
+    ).filter((e) => e.tripId === tripId);
+
+    const synthesized: TripCrewHistoryEvent[] = [...storedEvents];
+    for (const m of orderedMembers) {
+      const joinTs = m.joinedAt ?? m.createdAt;
+      const hasJoinEvent = synthesized.some(
+        (e) => e.memberId === m.id && (e.action === 'joined' || e.action === 'rejoined')
+      );
+      if (!hasJoinEvent && joinTs) {
+        synthesized.push({
+          id: `synth-join-${m.id}`,
+          tripId,
+          memberId: m.id,
+          name: m.name,
+          colorIndex: m.colorIndex,
+          action: 'joined',
+          timestamp: joinTs,
+        });
+      }
+      if (m.leftAt) {
+        const hasLeftEvent = synthesized.some(
+          (e) => e.memberId === m.id && (e.action === 'left' || e.action === 'removed')
+        );
+        if (!hasLeftEvent) {
+          synthesized.push({
+            id: `synth-left-${m.id}`,
+            tripId,
+            memberId: m.id,
+            name: m.name,
+            colorIndex: m.colorIndex,
+            action: 'left',
+            timestamp: m.leftAt,
+          });
+        }
+      }
+    }
+
+    synthesized.sort(
+      (a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime()
+    );
+
+    return { members: orderedMembers, events: synthesized };
   },
 
   updateMaxTravellers(tripId: string, newMax: number): { trip: Trip | null; error?: string } {
@@ -850,8 +1186,14 @@ export const tripRepository = {
   // Expenses: Group & Personal (scoped per tripId; personal scoped per ownerId)
   getGroupExpenses(tripId: string): TripExpense[] {
     const all = safeReadJson<TripExpense[]>(STORAGE_KEYS.expenses, []);
+    const leftAt = this.getViewerLeftAt(tripId);
+    const leftMs = leftAt ? new Date(leftAt).getTime() : null;
     return all
-      .filter((e) => e.tripId === tripId && e.scope === 'group')
+      .filter((e) => {
+        if (e.tripId !== tripId || e.scope !== 'group') return false;
+        if (leftMs !== null && new Date(e.occurredAt).getTime() > leftMs) return false;
+        return true;
+      })
       .sort((a, b) => new Date(b.occurredAt).getTime() - new Date(a.occurredAt).getTime());
   },
 
@@ -1021,8 +1363,14 @@ export const tripRepository = {
   // Settlement Payments (persisted per tripId)
   getSettlementPayments(tripId: string): TripSettlementPayment[] {
     const all = safeReadJson<TripSettlementPayment[]>(STORAGE_KEYS.settlements, []);
+    const leftAt = this.getViewerLeftAt(tripId);
+    const leftMs = leftAt ? new Date(leftAt).getTime() : null;
     return all
-      .filter((p) => p.tripId === tripId)
+      .filter((p) => {
+        if (p.tripId !== tripId) return false;
+        if (leftMs !== null && new Date(p.createdAt).getTime() > leftMs) return false;
+        return true;
+      })
       .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
   },
 
@@ -1182,5 +1530,62 @@ export const tripRepository = {
         .eq('id', tripId);
     }
     return updatedTrip;
+  },
+
+  updateStopDetails(
+    tripId: string,
+    stopId: string,
+    details: { arrivalTime?: string; departureTime?: string; note?: string }
+  ): Trip | null {
+    const allTrips = safeReadJson<Trip[]>(STORAGE_KEYS.trips, []);
+    const updatedTrips = allTrips.map((t) => {
+      if (t.id !== tripId) return t;
+      return {
+        ...t,
+        stops: (t.stops ?? []).map((s) =>
+          s.id === stopId
+            ? {
+                ...s,
+                arrivalTime: details.arrivalTime?.trim() || undefined,
+                departureTime: details.departureTime?.trim() || undefined,
+                note: details.note?.trim() || undefined,
+              }
+            : s
+        ),
+      };
+    });
+    safeWriteJson(STORAGE_KEYS.trips, updatedTrips);
+    const updatedTrip = updatedTrips.find((t) => t.id === tripId) ?? null;
+    if (activeOnlineSupabase && updatedTrip) {
+      void activeOnlineSupabase
+        .from('trips')
+        .update({ stops: updatedTrip.stops ?? [], updated_at: new Date().toISOString() })
+        .eq('id', tripId);
+    }
+    return updatedTrip;
+  },
+
+  closeTrip(
+    tripId: string,
+    actorViewerId: string = tripRepository.getCurrentViewerId()
+  ): { trip: Trip | null; error?: string } {
+    const trip = this.getTripById(tripId);
+    if (!trip) return { trip: null, error: 'Trip not found.' };
+    if (trip.adminUsername.toLowerCase() !== actorViewerId.toLowerCase()) {
+      return { trip, error: 'Only the Trip Admin can close this trip.' };
+    }
+    const allTrips = safeReadJson<Trip[]>(STORAGE_KEYS.trips, []);
+    const updatedTrips = allTrips.map((t) =>
+      t.id === tripId ? { ...t, status: 'completed' as const, isOpen: false } : t
+    );
+    safeWriteJson(STORAGE_KEYS.trips, updatedTrips);
+    const updated = updatedTrips.find((t) => t.id === tripId) ?? null;
+    if (activeOnlineSupabase && updated) {
+      void activeOnlineSupabase
+        .from('trips')
+        .update({ is_open: false, updated_at: new Date().toISOString() })
+        .eq('id', tripId);
+    }
+    return { trip: updated };
   },
 };

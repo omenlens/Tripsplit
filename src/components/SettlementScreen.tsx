@@ -1,17 +1,21 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
   ArrowLeft,
+  ArrowRight,
   Check,
   CheckCircle2,
   ChevronRight,
   Clock,
+  Copy,
+  Download,
   ExternalLink,
+  Lock,
 } from 'lucide-react';
 import { tripRepository } from '../services/tripRepository';
 import type { Trip, TripCrewMember, TripExpense, TripSettlementPayment } from '../types/trip';
 import { getCrewIdentityColor } from '../utils/crewColors';
 import { formatMinorCurrency, parseMajorToMinor } from '../utils/currency';
-import { computeSettlementSnapshot } from '../utils/settlement';
+import { computeSettlementSnapshot, computeTripAnalysis } from '../utils/settlement';
 import { SettlementDonutChart, type DonutSegment } from './SettlementDonutChart';
 
 type SettlementSubView =
@@ -54,6 +58,7 @@ interface SettlementScreenProps {
   isExiting: boolean;
   onBackToTrip: () => void;
   onOpenSpendingBill: () => void;
+  onTripClosed?: () => void;
 }
 
 export function SettlementScreen({
@@ -61,8 +66,10 @@ export function SettlementScreen({
   isExiting,
   onBackToTrip,
   onOpenSpendingBill,
+  onTripClosed,
 }: SettlementScreenProps) {
   const viewerId = tripRepository.getCurrentViewerId();
+  const isAdmin = trip.adminUsername.toLowerCase() === viewerId.toLowerCase();
   const currency = trip.baseCurrency ?? 'INR';
 
   const [crew, setCrew] = useState<TripCrewMember[]>(() =>
@@ -76,6 +83,11 @@ export function SettlementScreen({
   );
 
   const [subView, setSubView] = useState<SettlementSubView>({ kind: 'overview' });
+  const [overviewTab, setOverviewTab] = useState<'overview' | 'simplified' | 'analysis'>(() =>
+    trip.status === 'completed' ? 'analysis' : 'overview'
+  );
+  const [closeConfirmOpen, setCloseConfirmOpen] = useState(false);
+  const [copiedSummary, setCopiedSummary] = useState(false);
   const [recordOpen, setRecordOpen] = useState(false);
   const [recordMode, setRecordMode] = useState<'full' | 'partial'>('full');
   const [partialInput, setPartialInput] = useState('');
@@ -94,18 +106,19 @@ export function SettlementScreen({
     setRecordOpen(false);
   }, [trip.id, viewerId]);
 
-  const myCrewMember = useMemo(() => {
-    const handle = `@${viewerId}`.toLowerCase();
-    return (
-      crew.find(
-        (m) => m.name.toLowerCase() === handle || m.name.toLowerCase() === viewerId.toLowerCase()
-      ) ?? null
-    );
-  }, [crew, viewerId]);
+  const myCrewMember = useMemo(
+    () => tripRepository.findCrewMemberForViewer(crew, viewerId),
+    [crew, viewerId]
+  );
 
   const snapshot = useMemo(
     () => computeSettlementSnapshot(currency, crew, groupExpenses, payments),
     [currency, crew, groupExpenses, payments]
+  );
+
+  const analysis = useMemo(
+    () => computeTripAnalysis(currency, crew, groupExpenses),
+    [currency, crew, groupExpenses]
   );
 
   const mySummary = useMemo(() => {
@@ -970,14 +983,281 @@ export function SettlementScreen({
           <ArrowLeft size={16} />
           <span>Back</span>
         </button>
-        <span className="preview-badge">
-          {trip.name} · {currency}
-        </span>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+          <span className="preview-badge">
+            {trip.name} · {currency}
+          </span>
+          {trip.status === 'completed' ? (
+            <span className="status-pill status-pill--completed">
+              <Lock size={11} />
+              Closed
+            </span>
+          ) : isAdmin ? (
+            <button
+              type="button"
+              className="back-btn"
+              style={{ minHeight: '30px', padding: '4px 10px', fontSize: '12px', fontWeight: 700 }}
+              onClick={() => setCloseConfirmOpen(true)}
+            >
+              Close Trip
+            </button>
+          ) : null}
+        </div>
       </div>
 
-      <h1 className="page-title-serif" style={{ margin: '0 0 12px' }}>
+      <h1 className="page-title-serif" style={{ margin: '0 0 10px' }}>
         Settlement
       </h1>
+
+      <div className="spending-tabs" role="tablist" aria-label="Settlement views" style={{ marginBottom: '12px' }}>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={overviewTab === 'overview'}
+          className={`spending-tab-btn ${overviewTab === 'overview' ? 'spending-tab-btn--active' : ''}`}
+          onClick={() => setOverviewTab('overview')}
+        >
+          Overview
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={overviewTab === 'simplified'}
+          className={`spending-tab-btn ${overviewTab === 'simplified' ? 'spending-tab-btn--active' : ''}`}
+          onClick={() => setOverviewTab('simplified')}
+        >
+          Simplified Plan
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={overviewTab === 'analysis'}
+          className={`spending-tab-btn ${overviewTab === 'analysis' ? 'spending-tab-btn--active' : ''}`}
+          onClick={() => setOverviewTab('analysis')}
+        >
+          Trip Analysis
+        </button>
+      </div>
+
+      {overviewTab === 'simplified' && (
+        <div className="form-card" style={{ marginBottom: '14px' }}>
+          <h2 className="settle-section-heading" style={{ marginTop: 0 }}>
+            Minimised Settlement Plan
+          </h2>
+          <p style={{ margin: '0 0 12px', fontSize: '13px', color: 'var(--ink-muted)' }}>
+            Collapses circular debts (A → B → C → A) into the fewest transfers needed to settle everyone.
+          </p>
+          {snapshot.simplifiedTransfers.length === 0 ? (
+            <div className="outstanding-all-settled settle-text-purple">
+              <CheckCircle2 size={20} />
+              <span>All settled! Zero transfers needed.</span>
+            </div>
+          ) : (
+            <div className="settle-pair-list">
+              {snapshot.simplifiedTransfers.map((tr, i) => (
+                <div key={`${tr.fromMember.id}-${tr.toMember.id}-${i}`} className="settle-pair-row" style={{ cursor: 'default' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', fontWeight: 600 }}>
+                    <span className="lend-text-red">{tr.fromMember.name}</span>
+                    <ArrowRight size={14} color="var(--ink-muted)" />
+                    <span className="lend-text-green">{tr.toMember.name}</span>
+                  </div>
+                  <strong className="tabular-nums">{formatMinorCurrency(tr.amountMinor, currency)}</strong>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {overviewTab === 'analysis' && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', marginBottom: '14px' }}>
+          <div className="my-totals-grid" style={{ gridTemplateColumns: '1fr 1fr' }}>
+            <div className="my-total-box my-total-box--highlight">
+              <span className="my-total-label">Total Trip Cost</span>
+              <strong className="my-total-val tabular-nums">
+                {formatMinorCurrency(analysis.totalCostMinor, currency)}
+              </strong>
+            </div>
+            <div className="my-total-box">
+              <span className="my-total-label">Avg / Traveller</span>
+              <strong className="my-total-val tabular-nums">
+                {formatMinorCurrency(analysis.perPersonAvgMinor, currency)}
+              </strong>
+            </div>
+          </div>
+
+          <div className="form-card">
+            <h2 className="settle-section-heading" style={{ marginTop: 0 }}>
+              Category-wise Breakdown
+            </h2>
+            {analysis.categoryBreakdown.length === 0 ? (
+              <p style={{ margin: 0, fontSize: '13.5px', color: 'var(--ink-muted)' }}>
+                No group expenses recorded yet.
+              </p>
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                {analysis.categoryBreakdown.map((cat) => (
+                  <div key={cat.category} className="compare-bar-row">
+                    <span className="compare-bar-label" style={{ minWidth: '82px' }}>
+                      {cat.category}
+                    </span>
+                    <div className="compare-bar-track">
+                      <div
+                        className="compare-bar-fill compare-bar-fill--paid"
+                        style={{ width: `${Math.max(4, cat.percent)}%` }}
+                      />
+                    </div>
+                    <span className="compare-bar-val tabular-nums" style={{ minWidth: '88px', textAlign: 'right' }}>
+                      {formatMinorCurrency(cat.amountMinor, currency)} ({cat.percent}%)
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="form-card">
+            <h2 className="settle-section-heading" style={{ marginTop: 0 }}>
+              Day-wise Spending Trend
+            </h2>
+            {analysis.dayWiseTrend.length === 0 ? (
+              <p style={{ margin: 0, fontSize: '13.5px', color: 'var(--ink-muted)' }}>
+                No dated expenses recorded yet.
+              </p>
+            ) : (
+              (() => {
+                const maxDay = Math.max(1, ...analysis.dayWiseTrend.map((d) => d.amountMinor));
+                return (
+                  <div style={{ display: 'flex', alignItems: 'flex-end', gap: '8px', height: '130px', paddingTop: '12px', overflowX: 'auto' }}>
+                    {analysis.dayWiseTrend.map((day) => {
+                      const pct = Math.max(10, Math.round((day.amountMinor / maxDay) * 100));
+                      return (
+                        <div
+                          key={day.dateKey}
+                          style={{
+                            flex: '1 0 48px',
+                            display: 'flex',
+                            flexDirection: 'column',
+                            alignItems: 'center',
+                            gap: '4px',
+                            height: '100%',
+                            justifyContent: 'flex-end',
+                          }}
+                        >
+                          <span className="tabular-nums" style={{ fontSize: '10.5px', color: 'var(--ink-muted)' }}>
+                            {formatMinorCurrency(day.amountMinor, currency)}
+                          </span>
+                          <div
+                            style={{
+                              width: '24px',
+                              height: `${pct * 0.72}%`,
+                              borderRadius: '6px 6px 2px 2px',
+                              backgroundColor: 'var(--route)',
+                            }}
+                          />
+                          <span style={{ fontSize: '11px', fontWeight: 600 }}>{day.label}</span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                );
+              })()
+            )}
+          </div>
+
+          <div className="form-card">
+            <h2 className="settle-section-heading" style={{ marginTop: 0 }}>
+              Minimised Settlement Plan
+            </h2>
+            {snapshot.simplifiedTransfers.length === 0 ? (
+              <p style={{ margin: '0 0 10px', fontSize: '13.5px', color: 'var(--ink-muted)' }}>
+                All settled! Zero transfers needed.
+              </p>
+            ) : (
+              <div className="settle-pair-list" style={{ marginBottom: '10px' }}>
+                {snapshot.simplifiedTransfers.map((tr, i) => (
+                  <div key={`an-${tr.fromMember.id}-${tr.toMember.id}-${i}`} className="settle-pair-row" style={{ cursor: 'default' }}>
+                    <span>
+                      <strong className="lend-text-red">{tr.fromMember.name}</strong> pays{' '}
+                      <strong className="lend-text-green">{tr.toMember.name}</strong>
+                    </span>
+                    <strong className="tabular-nums">{formatMinorCurrency(tr.amountMinor, currency)}</strong>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                className="secondary-btn"
+                style={{ flex: 1, minHeight: '38px', fontSize: '13px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}
+                onClick={() => {
+                  const lines = [
+                    `${trip.name} (${trip.startLocation} -> ${trip.endLocation})`,
+                    `Total Cost: ${formatMinorCurrency(analysis.totalCostMinor, currency)} | Avg/Person: ${formatMinorCurrency(analysis.perPersonAvgMinor, currency)}`,
+                    '',
+                    'Settlement Plan:',
+                    ...(snapshot.simplifiedTransfers.length === 0
+                      ? ['All settled!']
+                      : snapshot.simplifiedTransfers.map(
+                          (t) =>
+                            `- ${t.fromMember.name} pays ${t.toMember.name}: ${formatMinorCurrency(t.amountMinor, currency)}`
+                        )),
+                  ];
+                  void navigator.clipboard?.writeText(lines.join('\n'));
+                  setCopiedSummary(true);
+                  window.setTimeout(() => setCopiedSummary(false), 1800);
+                }}
+              >
+                {copiedSummary ? <Check size={14} /> : <Copy size={14} />}
+                <span>{copiedSummary ? 'Copied Summary!' : 'Copy Summary'}</span>
+              </button>
+
+              <button
+                type="button"
+                className="secondary-btn"
+                style={{ flex: 1, minHeight: '38px', fontSize: '13px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}
+                onClick={() => {
+                  const rows = [
+                    ['Type', 'Title/From', 'Category/To', 'Amount', 'Currency', 'Date'],
+                    ...groupExpenses.map((e) => [
+                      e.scope,
+                      `"${e.title.replace(/"/g, '""')}"`,
+                      e.category,
+                      (e.amountMinor / 100).toFixed(2),
+                      e.currency ?? currency,
+                      e.occurredAt,
+                    ]),
+                    ...snapshot.simplifiedTransfers.map((t) => [
+                      'settlement',
+                      t.fromMember.name,
+                      t.toMember.name,
+                      (t.amountMinor / 100).toFixed(2),
+                      currency,
+                      '',
+                    ]),
+                  ];
+                  const csv = rows.map((r) => r.join(',')).join('\n');
+                  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+                  const url = URL.createObjectURL(blob);
+                  const a = document.createElement('a');
+                  a.href = url;
+                  a.download = `${trip.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-settlement.csv`;
+                  a.click();
+                  URL.revokeObjectURL(url);
+                }}
+              >
+                <Download size={14} />
+                <span>Export CSV</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {overviewTab === 'overview' && (
+      <>
 
       {/* Recipient Awaiting Settlement Banner (shown prominently when viewer has incoming payments to confirm) */}
       {incomingAwaiting.length > 0 && (
@@ -1223,6 +1503,52 @@ export function SettlementScreen({
           );
         })}
       </div>
+      </>
+      )}
+
+      {/* Close Trip Confirmation Modal */}
+      {closeConfirmOpen && (
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Close trip"
+          onClick={() => setCloseConfirmOpen(false)}
+        >
+          <div className="modal-sheet" onClick={(e) => e.stopPropagation()}>
+            <h2 style={{ margin: '0 0 8px', fontSize: '18px', fontWeight: 700 }}>
+              Close “{trip.name}”?
+            </h2>
+            <p style={{ margin: '0 0 14px', fontSize: '14px', color: 'var(--ink-muted)' }}>
+              Closing the trip locks new joins and new group expenses, and generates the final End-of-Trip Analysis and minimised settlement plan.
+            </p>
+            <div style={{ display: 'flex', gap: '8px' }}>
+              <button
+                type="button"
+                className="secondary-btn"
+                onClick={() => setCloseConfirmOpen(false)}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="primary-btn"
+                style={{ marginTop: 0 }}
+                onClick={() => {
+                  const res = tripRepository.closeTrip(trip.id, viewerId);
+                  setCloseConfirmOpen(false);
+                  if (!res.error) {
+                    setOverviewTab('analysis');
+                    onTripClosed?.();
+                  }
+                }}
+              >
+                Close Trip
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </section>
   );
 }

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, Check, Copy, Link2, MapPin, Megaphone, Moon, Plus, Sun, Wallet } from 'lucide-react';
 import { tripRepository } from '../services/tripRepository';
 import type { ThemeMode, Trip } from '../types/trip';
+import { formatJoinedDateTime } from '../utils/dateTime';
 import { InteractiveRouteMap } from './InteractiveRouteMap';
 import { MiniNotepadIcon } from './OrbitIcons';
 import { OrbitWheel, type TripFeatureKey } from './OrbitWheel';
@@ -11,28 +12,37 @@ export type TripSubRouteKey = TripFeatureKey | 'notepad' | 'notice' | 'destinati
 interface TripMainScreenProps {
   trip: Trip | null;
   personalLabel?: string;
+  leftAt?: string | null;
   theme: ThemeMode;
   isExiting: boolean;
   onToggleTheme: () => void;
   onBack: () => void;
   onOpenSubRoute: (subRoute: TripSubRouteKey) => void;
   onOpenAddExpense: () => void;
+  onRejoinTrip?: () => void;
+  onTripClosed?: () => void;
 }
 
 export function TripMainScreen({
   trip,
   personalLabel,
+  leftAt = null,
   theme,
   isExiting,
   onToggleTheme,
   onBack,
   onOpenSubRoute,
   onOpenAddExpense,
+  onRejoinTrip,
+  onTripClosed,
 }: TripMainScreenProps) {
   const [addMenuOpen, setAddMenuOpen] = useState(false);
   const [copiedType, setCopiedType] = useState<'code' | 'link' | null>(null);
+  const [closeConfirmOpen, setCloseConfirmOpen] = useState(false);
   const addMenuAreaRef = useRef<HTMLDivElement>(null);
+  const viewerId = tripRepository.getCurrentViewerId();
   const currentUsername = tripRepository.getCurrentUsername();
+  const isAdmin = Boolean(trip && trip.adminUsername.toLowerCase() === viewerId.toLowerCase());
 
   useEffect(() => {
     if (!addMenuOpen) return;
@@ -177,12 +187,62 @@ export function TripMainScreen({
               {copiedType === 'link' ? <Check size={12} /> : <Link2 size={12} />}
               <span>{copiedType === 'link' ? 'Link copied' : 'Invite link'}</span>
             </button>
+            {isAdmin && trip.status === 'active' && (
+              <button
+                type="button"
+                className="back-btn"
+                style={{ minHeight: '28px', padding: '3px 9px', fontSize: '12px', fontWeight: 700 }}
+                onClick={() => setCloseConfirmOpen(true)}
+              >
+                Close Trip
+              </button>
+            )}
+            {trip.status === 'completed' && (
+              <span className="status-pill status-pill--completed" style={{ fontSize: '11px' }}>
+                Closed
+              </span>
+            )}
           </div>
         </div>
       )}
 
+      {leftAt && (
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '8px',
+            flexWrap: 'wrap',
+            padding: '8px 12px',
+            marginBottom: '8px',
+            borderRadius: '12px',
+            backgroundColor: 'var(--bg-card)',
+            border: '1px solid var(--border-warm)',
+            fontSize: '12.5px',
+          }}
+        >
+          <span style={{ color: 'var(--ink-muted)' }}>
+            Left on <strong>{formatJoinedDateTime(leftAt)}</strong> · Showing activity up to when you left.
+          </span>
+          {onRejoinTrip && (
+            <button
+              type="button"
+              className="back-btn"
+              style={{ minHeight: '28px', padding: '3px 10px', fontSize: '12px', fontWeight: 700 }}
+              onClick={onRejoinTrip}
+            >
+              Rejoin
+            </button>
+          )}
+        </div>
+      )}
+
       {/* Interactive Route Map */}
-      <InteractiveRouteMap trip={trip} />
+      <InteractiveRouteMap
+        trip={trip}
+        onOpenJourney={() => onOpenSubRoute('journey')}
+      />
 
       {/* Six-Button Orbit */}
       <OrbitWheel onSelectFeature={(feature) => onOpenSubRoute(feature)} />
@@ -208,6 +268,7 @@ export function TripMainScreen({
           </div>
         </button>
 
+        {!leftAt && trip.status === 'active' && (
         <div ref={addMenuAreaRef} className="edge-add-anchor">
           {addMenuOpen && (
             <div className="edge-add-menu" role="menu" aria-label="Quick add options">
@@ -265,7 +326,50 @@ export function TripMainScreen({
             />
           </button>
         </div>
+        )}
       </div>
+
+      {closeConfirmOpen && (
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Close trip"
+          onClick={() => setCloseConfirmOpen(false)}
+        >
+          <div className="modal-sheet" onClick={(e) => e.stopPropagation()}>
+            <h2 style={{ margin: '0 0 8px', fontSize: '18px', fontWeight: 700 }}>
+              Close “{trip.name}”?
+            </h2>
+            <p style={{ margin: '0 0 14px', fontSize: '14px', color: 'var(--ink-muted)' }}>
+              Closing the trip locks new joins and new group expenses, and opens the End-of-Trip Analysis and minimised settlement plan.
+            </p>
+            <div style={{ display: 'flex', gap: '8px' }}>
+              <button
+                type="button"
+                className="secondary-btn"
+                onClick={() => setCloseConfirmOpen(false)}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="primary-btn"
+                style={{ marginTop: 0 }}
+                onClick={() => {
+                  const res = tripRepository.closeTrip(trip.id, viewerId);
+                  setCloseConfirmOpen(false);
+                  if (!res.error) {
+                    onTripClosed?.();
+                  }
+                }}
+              >
+                Close Trip
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </section>
   );
 }

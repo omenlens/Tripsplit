@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type PointerEvent } from 'react';
 import {
+  ArrowRight,
   Bike,
   Bus,
   Car,
@@ -43,9 +44,10 @@ function LegModeIcon({ mode }: { mode?: TravelLegMode }) {
 
 interface InteractiveRouteMapProps {
   trip: Trip;
+  onOpenJourney?: () => void;
 }
 
-export function InteractiveRouteMap({ trip }: InteractiveRouteMapProps) {
+export function InteractiveRouteMap({ trip, onOpenJourney }: InteractiveRouteMapProps) {
   const scrollerRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<{ active: boolean; startX: number; scrollLeft: number; moved: boolean }>({
     active: false,
@@ -312,6 +314,18 @@ export function InteractiveRouteMap({ trip }: InteractiveRouteMapProps) {
           })}
         </svg>
       </div>
+
+      {onOpenJourney && (
+        <button
+          type="button"
+          className="route-map-footer"
+          onClick={onOpenJourney}
+          aria-label="Open Journey"
+        >
+          <span>Open Journey</span>
+          <ArrowRight size={16} />
+        </button>
+      )}
 
       {selectedNode && (
         <div className="stop-detail-bar" role="status">

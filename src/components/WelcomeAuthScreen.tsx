@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { useSignIn, useSignUp } from '@clerk/clerk-react';
+import { useSignIn, useSignUp } from '@clerk/react';
 import { ArrowLeft } from 'lucide-react';
 
 type AuthMode = 'choice' | 'signup' | 'login';
@@ -10,13 +10,18 @@ interface ClerkAuthBoxProps {
 }
 
 function ClerkAuthForms({ mode, onBack }: ClerkAuthBoxProps) {
-  const { isLoaded: signInLoaded, signIn, setActive: setSignInActive } = useSignIn();
-  const { isLoaded: signUpLoaded, signUp, setActive: setSignUpActive } = useSignUp();
+  const { signIn, fetchStatus: signInFetchStatus } = useSignIn();
+  const { signUp, fetchStatus: signUpFetchStatus } = useSignUp();
 
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
-  const [submitting, setSubmitting] = useState(false);
+  const [localSubmitting, setLocalSubmitting] = useState(false);
+
+  const submitting =
+    localSubmitting ||
+    signInFetchStatus === 'fetching' ||
+    signUpFetchStatus === 'fetching';
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
@@ -31,48 +36,83 @@ function ClerkAuthForms({ mode, onBack }: ClerkAuthBoxProps) {
     }
 
     setError('');
-    setSubmitting(true);
+    setLocalSubmitting(true);
 
     try {
       if (mode === 'signup') {
-        if (!signUpLoaded || !signUp) return;
-        const result = await signUp.create({
+        if (!signUp) {
+          setError('Authentication is still loading. Please try again in a moment.');
+          return;
+        }
+        const { error: signUpErr } = await signUp.password({
           username: cleanUser,
           password,
         });
 
-        if (result.status === 'complete' && result.createdSessionId) {
-          await setSignUpActive({ session: result.createdSessionId });
+        if (signUpErr) {
+          setError(
+            signUpErr.longMessage ||
+              signUpErr.message ||
+              'Could not create account. Please try again.'
+          );
           return;
         }
 
-        // If Clerk dashboard still requires email/OTP, report clearly
+        if (signUp.status === 'complete') {
+          const { error: finErr } = await signUp.finalize();
+          if (finErr) {
+            setError(finErr.longMessage || finErr.message || 'Could not activate session.');
+          }
+          return;
+        }
+
         setError(
           'Sign-up requires additional verification in Clerk. Disable email/phone requirements in Clerk Dashboard (Username + Password only).'
         );
       } else if (mode === 'login') {
-        if (!signInLoaded || !signIn) return;
-        const result = await signIn.create({
+        if (!signIn) {
+          setError('Authentication is still loading. Please try again in a moment.');
+          return;
+        }
+        const { error: signInErr } = await signIn.password({
           identifier: cleanUser,
           password,
         });
 
-        if (result.status === 'complete' && result.createdSessionId) {
-          await setSignInActive({ session: result.createdSessionId });
+        if (signInErr) {
+          setError(
+            signInErr.longMessage ||
+              signInErr.message ||
+              'Invalid username or password.'
+          );
+          return;
+        }
+
+        if (signIn.status === 'complete') {
+          const { error: finErr } = await signIn.finalize();
+          if (finErr) {
+            setError(finErr.longMessage || finErr.message || 'Could not activate session.');
+          }
           return;
         }
 
         setError('Could not complete login. Please check your username and password.');
       }
     } catch (err: unknown) {
-      const clerkErr = err as { errors?: Array<{ longMessage?: string; message?: string }> };
+      const clerkErr = err as {
+        longMessage?: string;
+        message?: string;
+        errors?: Array<{ longMessage?: string; message?: string }>;
+      };
       const msg =
         clerkErr?.errors?.[0]?.longMessage ||
         clerkErr?.errors?.[0]?.message ||
+        clerkErr?.longMessage ||
+        clerkErr?.message ||
         'Authentication failed. Please try again.';
       setError(msg);
     } finally {
-      setSubmitting(false);
+      setLocalSubmitting(false);
     }
   }
 

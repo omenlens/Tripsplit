@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
-import { useAuth, useClerk, useUser } from '@clerk/clerk-react';
+import { useAuth, useClerk, useUser } from '@clerk/react';
 import { Plus } from 'lucide-react';
 import { AddActionScreen } from './components/AddActionScreen';
 import { AppHeader } from './components/AppHeader';
@@ -20,8 +20,10 @@ import { TripMainScreen, type TripSubRouteKey } from './components/TripMainScree
 import { WelcomeAuthScreen } from './components/WelcomeAuthScreen';
 import {
   fetchOnlineSnapshot,
+  leaveOnlineTripRpc,
   subscribeOnlineTrips,
   syncUserProfile,
+  transferAdminAndLeaveRpc,
 } from './services/onlineSync';
 import { createClerkSupabaseClient, hasSupabaseConfig } from './services/supabaseClient';
 import { tripRepository } from './services/tripRepository';
@@ -127,6 +129,11 @@ export function AppContent({
   // Rename modal state
   const [renameTarget, setRenameTarget] = useState<Trip | null>(null);
   const [renameInput, setRenameInput] = useState('');
+
+  // Leave trip modal state
+  const [leaveTarget, setLeaveTarget] = useState<Trip | null>(null);
+  const [leaveNewAdminId, setLeaveNewAdminId] = useState<string>('');
+  const [leaveError, setLeaveError] = useState('');
 
   // Undo remove toast
   const [removedTrip, setRemovedTrip] = useState<Trip | null>(null);
@@ -295,6 +302,62 @@ export function AppContent({
     refreshTrips();
   }
 
+  async function handleConfirmLeaveTrip() {
+    if (!leaveTarget) return;
+    const viewerId = tripRepository.getCurrentViewerId();
+    const isAdmin = leaveTarget.adminUsername.toLowerCase() === viewerId.toLowerCase();
+    const onlineSb = tripRepository.getOnlineSupabase();
+
+    if (isAdmin) {
+      if (!leaveNewAdminId) {
+        setLeaveError('Select another active crewmate to become Admin before leaving.');
+        return;
+      }
+      if (tripRepository.isOnlineMode() && onlineSb) {
+        const rpcRes = await transferAdminAndLeaveRpc(onlineSb, leaveTarget.id, leaveNewAdminId);
+        if (!rpcRes.ok) {
+          setLeaveError(rpcRes.error ?? 'Could not transfer Admin and leave.');
+          return;
+        }
+        await refreshOnlineData();
+        setLeaveTarget(null);
+        setLeaveError('');
+        return;
+      }
+
+      const res = tripRepository.transferAdminAndLeaveTrip(leaveTarget.id, leaveNewAdminId);
+      if (!res.ok) {
+        setLeaveError(res.error ?? 'Could not transfer Admin and leave.');
+        return;
+      }
+      setLeaveTarget(null);
+      setLeaveError('');
+      refreshTrips();
+      return;
+    }
+
+    if (tripRepository.isOnlineMode() && onlineSb) {
+      const rpcRes = await leaveOnlineTripRpc(onlineSb, leaveTarget.id);
+      if (!rpcRes.ok) {
+        setLeaveError(rpcRes.error ?? 'Could not leave trip.');
+        return;
+      }
+      await refreshOnlineData();
+      setLeaveTarget(null);
+      setLeaveError('');
+      return;
+    }
+
+    const res = tripRepository.leaveTrip(leaveTarget.id);
+    if (!res.ok) {
+      setLeaveError(res.error ?? 'Could not leave trip.');
+      return;
+    }
+    setLeaveTarget(null);
+    setLeaveError('');
+    refreshTrips();
+  }
+
   const isEmptyMyTrips = route.view === 'my-trips' && trips.length === 0;
   const isMainTripRoute = route.view === 'trip';
   const activeTrip =
@@ -350,21 +413,33 @@ export function AppContent({
                 </div>
               ) : (
                 <div className="trips-grid">
-                  {trips.map((trip) => (
-                    <TripCard
-                      key={trip.id}
-                      trip={trip}
-                      personalLabel={personalLabels[trip.id]}
-                      onSelect={(t) =>
-                        navigateTo(`/trips/${encodeURIComponent(t.id)}`, {
-                          view: 'trip',
-                          tripId: t.id,
-                        })
-                      }
-                      onRequestRename={handleOpenRename}
-                      onRemove={handleRemoveTrip}
-                    />
-                  ))}
+                  {trips.map((trip) => {
+                    const leftAt = tripRepository.getViewerLeftAt(trip.id);
+                    return (
+                      <TripCard
+                        key={trip.id}
+                        trip={trip}
+                        personalLabel={personalLabels[trip.id]}
+                        leftAt={leftAt}
+                        onSelect={(t) =>
+                          navigateTo(`/trips/${encodeURIComponent(t.id)}`, {
+                            view: 'trip',
+                            tripId: t.id,
+                          })
+                        }
+                        onRequestRename={handleOpenRename}
+                        onLeaveTrip={(t) => {
+                          const candidates = tripRepository
+                            .getActiveCrew(t.id)
+                            .filter((m) => !m.isAdmin);
+                          setLeaveNewAdminId(candidates[0]?.id ?? '');
+                          setLeaveError('');
+                          setLeaveTarget(t);
+                        }}
+                        onRemove={handleRemoveTrip}
+                      />
+                    );
+                  })}
                 </div>
               )}
             </main>
@@ -425,61 +500,53 @@ export function AppContent({
             />
           ))}
 
-        {route.view === 'trip' &&
-          (activeTrip && tripRepository.isViewerRemovedFromTrip(activeTrip.id) ? (
-            <section className="screen-panel screen-panel--enter" aria-label="Access removed">
-              <div className="subscreen-topbar">
-                <button
-                  type="button"
-                  className="back-btn"
-                  onClick={() => navigateBackWithTransition('/', { view: 'my-trips' })}
-                >
-                  Back to My Trips
-                </button>
-              </div>
-              <div className="form-card" style={{ textAlign: 'center', padding: '28px 20px' }}>
-                <h1 className="page-title-serif" style={{ margin: '0 0 8px' }}>
-                  Access removed
-                </h1>
-                <p style={{ margin: '0 0 16px', fontSize: '14px', color: 'var(--ink-muted)' }}>
-                  You were removed from this trip and no longer have live access. Your past
-                  expense records remain preserved.
-                </p>
-                <button
-                  type="button"
-                  className="primary-btn"
-                  onClick={() => navigateBackWithTransition('/', { view: 'my-trips' })}
-                >
-                  Back to My Trips
-                </button>
-              </div>
-            </section>
-          ) : (
-            <TripMainScreen
-              trip={activeTrip}
-              personalLabel={activeTrip ? personalLabels[activeTrip.id] : undefined}
-              theme={theme}
-              isExiting={isExiting}
-              onToggleTheme={toggleTheme}
-              onBack={() => navigateBackWithTransition('/', { view: 'my-trips' })}
-              onOpenSubRoute={(feature) => {
-                setOpenAddExpenseOnSpending(false);
-                navigateTo(`/trips/${encodeURIComponent(route.tripId)}/${feature}`, {
-                  view: 'trip-feature',
-                  tripId: route.tripId,
-                  feature,
-                });
-              }}
-              onOpenAddExpense={() => {
-                setOpenAddExpenseOnSpending(true);
-                navigateTo(`/trips/${encodeURIComponent(route.tripId)}/spending`, {
-                  view: 'trip-feature',
-                  tripId: route.tripId,
-                  feature: 'spending',
-                });
-              }}
-            />
-          ))}
+        {route.view === 'trip' && (
+          <TripMainScreen
+            trip={activeTrip}
+            personalLabel={activeTrip ? personalLabels[activeTrip.id] : undefined}
+            leftAt={activeTrip ? tripRepository.getViewerLeftAt(activeTrip.id) : null}
+            theme={theme}
+            isExiting={isExiting}
+            onToggleTheme={toggleTheme}
+            onBack={() => navigateBackWithTransition('/', { view: 'my-trips' })}
+            onRejoinTrip={
+              activeTrip
+                ? () => {
+                    setPendingJoinCode(activeTrip.joinCode || activeTrip.id);
+                    navigateTo('/add', { view: 'add' });
+                  }
+                : undefined
+            }
+            onTripClosed={
+              activeTrip
+                ? () => {
+                    refreshTrips();
+                    navigateTo(`/trips/${encodeURIComponent(activeTrip.id)}/settlement`, {
+                      view: 'trip-feature',
+                      tripId: activeTrip.id,
+                      feature: 'settlement',
+                    });
+                  }
+                : undefined
+            }
+            onOpenSubRoute={(feature) => {
+              setOpenAddExpenseOnSpending(false);
+              navigateTo(`/trips/${encodeURIComponent(route.tripId)}/${feature}`, {
+                view: 'trip-feature',
+                tripId: route.tripId,
+                feature,
+              });
+            }}
+            onOpenAddExpense={() => {
+              setOpenAddExpenseOnSpending(true);
+              navigateTo(`/trips/${encodeURIComponent(route.tripId)}/spending`, {
+                view: 'trip-feature',
+                tripId: route.tripId,
+                feature: 'spending',
+              });
+            }}
+          />
+        )}
 
         {route.view === 'trip-feature' &&
           (() => {
@@ -555,6 +622,7 @@ export function AppContent({
                   trip={activeTrip}
                   isExiting={isExiting}
                   onBackToTrip={backToTrip}
+                  onTripClosed={() => refreshTrips()}
                   onOpenSpendingBill={() => {
                     setOpenAddExpenseOnSpending(false);
                     navigateTo(`/trips/${encodeURIComponent(activeTrip.id)}/spending`, {
@@ -672,6 +740,90 @@ export function AppContent({
             </form>
           </div>
         )}
+
+        {/* Leave Trip Confirmation Modal */}
+        {leaveTarget && (() => {
+          const viewerId = tripRepository.getCurrentViewerId();
+          const isAdmin = leaveTarget.adminUsername.toLowerCase() === viewerId.toLowerCase();
+          const otherActiveMembers = tripRepository
+            .getActiveCrew(leaveTarget.id)
+            .filter((m) => !m.isAdmin);
+
+          return (
+            <div
+              className="modal-backdrop"
+              role="dialog"
+              aria-modal="true"
+              aria-label="Leave trip"
+              onClick={() => setLeaveTarget(null)}
+            >
+              <div className="modal-sheet" onClick={(e) => e.stopPropagation()}>
+                <h2 style={{ margin: '0 0 8px', fontSize: '18px', fontWeight: 700 }}>
+                  Leave “{personalLabels[leaveTarget.id] || leaveTarget.name}”?
+                </h2>
+                <p style={{ margin: '0 0 12px', fontSize: '14px', lineHeight: '20px', color: 'var(--ink-muted)' }}>
+                  This trip stays saved in My Trips with everything up to now. You won’t see new
+                  activity added after you leave, and you can rejoin anytime with the trip code.
+                </p>
+
+                {isAdmin && (
+                  <div className="field-group" style={{ marginBottom: '12px' }}>
+                    {otherActiveMembers.length === 0 ? (
+                      <div className="field-error">
+                        You are the only active member in this trip. Invite another crewmate before leaving, or use “Remove from My Trips”.
+                      </div>
+                    ) : (
+                      <>
+                        <label className="field-label" htmlFor="new-admin-select">
+                          Choose new Admin before leaving
+                        </label>
+                        <select
+                          id="new-admin-select"
+                          className="field-select"
+                          value={leaveNewAdminId}
+                          onChange={(e) => {
+                            setLeaveNewAdminId(e.target.value);
+                            if (leaveError) setLeaveError('');
+                          }}
+                        >
+                          {otherActiveMembers.map((m) => (
+                            <option key={m.id} value={m.id}>
+                              {m.name}
+                            </option>
+                          ))}
+                        </select>
+                      </>
+                    )}
+                  </div>
+                )}
+
+                {leaveError && (
+                  <div className="field-error" role="alert" style={{ marginBottom: '10px' }}>
+                    {leaveError}
+                  </div>
+                )}
+                <div style={{ display: 'flex', gap: '8px' }}>
+                  <button
+                    type="button"
+                    className="secondary-btn"
+                    onClick={() => setLeaveTarget(null)}
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    className="primary-btn"
+                    style={{ marginTop: 0 }}
+                    disabled={isAdmin && otherActiveMembers.length === 0}
+                    onClick={() => void handleConfirmLeaveTrip()}
+                  >
+                    {isAdmin ? 'Transfer Admin & Leave' : 'Leave trip'}
+                  </button>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
       </div>
     </div>
   );

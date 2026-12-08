@@ -943,27 +943,52 @@ button {
 /* Interactive Route Map */
 .route-map-wrapper {
   position: relative;
-  width: 100%;
-  background-color: var(--bg-parchment);
-  background-image: url('/scenes/map-parchment.jpg');
-  background-size: cover;
-  background-position: center;
-  border-top: 1px solid var(--border-warm);
-  border-bottom: 1px solid var(--border-warm);
-}
-
-[data-theme='dark'] .route-map-wrapper {
-  background-image: linear-gradient(rgba(11, 9, 14, 0.78), rgba(23, 18, 27, 0.82)),
-    url('/scenes/map-parchment.jpg');
+  width: calc(100% - 24px);
+  margin: 0 12px;
+  padding: 6px 6px 0;
+  border-radius: 18px;
+  background-color: var(--bg-card);
+  border: 1.5px solid var(--border-warm);
+  box-shadow: var(--shadow-card);
 }
 
 .route-map-scroller {
   width: 100%;
+  border-radius: 13px;
+  background-color: var(--bg-parchment);
+  background-image: url('/scenes/map-parchment.jpg');
+  background-size: cover;
+  background-position: center;
+  border: 1px solid rgba(168, 146, 118, 0.32);
   overflow-x: auto;
   overflow-y: hidden;
   touch-action: pan-x;
   cursor: grab;
   scrollbar-width: none;
+}
+
+[data-theme='dark'] .route-map-scroller {
+  background-image: linear-gradient(rgba(11, 9, 14, 0.78), rgba(23, 18, 27, 0.82)),
+    url('/scenes/map-parchment.jpg');
+  border-color: rgba(255, 255, 255, 0.1);
+}
+
+.route-map-footer {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 9px 10px 9px;
+  border: none;
+  background: transparent;
+  color: var(--ink);
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.route-map-footer:hover {
+  color: var(--route);
 }
 
 .route-map-scroller::-webkit-scrollbar {
@@ -1673,6 +1698,19 @@ button {
   font-size: 12px;
   line-height: 16px;
   color: var(--ink-muted);
+}
+
+.crew-history-bar {
+  width: 100%;
+  margin-top: 12px;
+  background-color: var(--bg-card);
+  border: 1.5px dashed var(--border-warm);
+  text-align: left;
+  cursor: pointer;
+}
+
+.crew-history-bar:hover {
+  border-color: var(--route);
 }
 
 .crew-admin-tag {

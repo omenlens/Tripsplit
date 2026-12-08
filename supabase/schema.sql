@@ -117,6 +117,35 @@ as $$
   );
 $$;
 
+create or replace function public.is_trip_participant(p_trip_id text)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select exists (
+    select 1
+    from public.trip_members tm
+    where tm.trip_id = p_trip_id
+      and tm.user_id = public.clerk_user_id()
+  );
+$$;
+
+create or replace function public.member_left_at(p_trip_id text)
+returns timestamptz
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select tm.left_at
+  from public.trip_members tm
+  where tm.trip_id = p_trip_id
+    and tm.user_id = public.clerk_user_id()
+  limit 1;
+$$;
+
 create or replace function public.is_trip_admin(p_trip_id text)
 returns boolean
 language sql
@@ -155,10 +184,10 @@ drop policy if exists "profiles_update_self" on public.profiles;
 create policy "profiles_update_self" on public.profiles
   for update using (id = public.clerk_user_id());
 
--- Trips policies (only active members can read; active members can update stops; only admin can update capacity/open)
+-- Trips policies (participants keep saved trip in My Trips; only active members can update)
 drop policy if exists "trips_select_member" on public.trips;
 create policy "trips_select_member" on public.trips
-  for select using (public.is_active_trip_member(id));
+  for select using (public.is_trip_participant(id));
 
 drop policy if exists "trips_insert_auth" on public.trips;
 create policy "trips_insert_auth" on public.trips
@@ -173,11 +202,18 @@ drop policy if exists "trip_members_select_member" on public.trip_members;
 create policy "trip_members_select_member" on public.trip_members
   for select using (public.is_active_trip_member(trip_id));
 
--- Expenses policies (group visible to active members; personal visible/writable ONLY to owner!)
+-- Expenses policies (active members see all group; left members see only up to left_at; personal ONLY owner)
 drop policy if exists "trip_expenses_select" on public.trip_expenses;
 create policy "trip_expenses_select" on public.trip_expenses
   for select using (
-    public.is_active_trip_member(trip_id)
+    (
+      public.is_active_trip_member(trip_id)
+      or (
+        public.is_trip_participant(trip_id)
+        and public.member_left_at(trip_id) is not null
+        and created_at <= public.member_left_at(trip_id)
+      )
+    )
     and (
       scope = 'group'
       or (scope = 'personal' and owner_id = public.clerk_user_id())
@@ -488,6 +524,102 @@ begin
   where id = p_member_id and trip_id = p_trip_id;
 
   return jsonb_build_object('ok', true);
+end;
+$$;
+
+-- Member self-leave RPC (marks left_at = now(), preserves trip in My Trips up to left_at)
+create or replace function public.leave_trip(
+  p_trip_id text
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_uid text := public.clerk_user_id();
+  v_trip public.trips;
+  v_target public.trip_members;
+  v_now timestamptz := now();
+begin
+  if v_uid is null then
+    return jsonb_build_object('ok', false, 'error', 'Authentication required.');
+  end if;
+
+  select * into v_trip from public.trips where id = p_trip_id;
+  if not found then
+    return jsonb_build_object('ok', false, 'error', 'Trip not found.');
+  end if;
+
+  if v_trip.admin_user_id = v_uid then
+    return jsonb_build_object('ok', false, 'error', 'The Trip Admin cannot leave their own trip.');
+  end if;
+
+  select * into v_target from public.trip_members where trip_id = p_trip_id and user_id = v_uid;
+  if not found then
+    return jsonb_build_object('ok', false, 'error', 'You are not a member of this trip.');
+  end if;
+
+  if v_target.left_at is not null then
+    return jsonb_build_object('ok', true, 'left_at', v_target.left_at);
+  end if;
+
+  update public.trip_members
+  set left_at = v_now
+  where id = v_target.id;
+
+  return jsonb_build_object('ok', true, 'left_at', v_now);
+end;
+$$;
+
+-- Transfer Admin to another active crewmate and leave trip
+create or replace function public.transfer_admin_and_leave(
+  p_trip_id text,
+  p_new_admin_member_id text
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_uid text := public.clerk_user_id();
+  v_trip public.trips;
+  v_old_admin public.trip_members;
+  v_new_admin public.trip_members;
+  v_now timestamptz := now();
+begin
+  if v_uid is null then
+    return jsonb_build_object('ok', false, 'error', 'Authentication required.');
+  end if;
+
+  select * into v_trip from public.trips where id = p_trip_id for update;
+  if not found then
+    return jsonb_build_object('ok', false, 'error', 'Trip not found.');
+  end if;
+
+  if v_trip.admin_user_id <> v_uid then
+    return jsonb_build_object('ok', false, 'error', 'Only the current Admin can transfer Admin.');
+  end if;
+
+  select * into v_old_admin from public.trip_members where trip_id = p_trip_id and user_id = v_uid;
+  select * into v_new_admin from public.trip_members
+  where id = p_new_admin_member_id and trip_id = p_trip_id and left_at is null and user_id <> v_uid;
+
+  if not found then
+    return jsonb_build_object('ok', false, 'error', 'Select an active crewmate to become the new Admin.');
+  end if;
+
+  update public.trips
+  set admin_user_id = v_new_admin.user_id,
+      admin_username = v_new_admin.username,
+      updated_at = v_now
+  where id = p_trip_id;
+
+  update public.trip_members set is_admin = true where id = v_new_admin.id;
+  update public.trip_members set is_admin = false, left_at = v_now where id = v_old_admin.id;
+
+  return jsonb_build_object('ok', true, 'left_at', v_now);
 end;
 $$;
 
