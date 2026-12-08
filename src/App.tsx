@@ -1,4 +1,5 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useAuth, useClerk, useUser } from '@clerk/clerk-react';
 import { Plus } from 'lucide-react';
 import { AddActionScreen } from './components/AddActionScreen';
 import { AppHeader } from './components/AppHeader';
@@ -16,8 +17,17 @@ import { SpendingScreen } from './components/SpendingScreen';
 import { TodoScreen } from './components/TodoScreen';
 import { TripCard } from './components/TripCard';
 import { TripMainScreen, type TripSubRouteKey } from './components/TripMainScreen';
+import { WelcomeAuthScreen } from './components/WelcomeAuthScreen';
+import {
+  fetchOnlineSnapshot,
+  subscribeOnlineTrips,
+  syncUserProfile,
+} from './services/onlineSync';
+import { createClerkSupabaseClient, hasSupabaseConfig } from './services/supabaseClient';
 import { tripRepository } from './services/tripRepository';
 import type { JoinPreviewTrip, ThemeMode, Trip } from './types/trip';
+
+const PENDING_INVITE_KEY = 'tripsplit_pending_invite_code';
 
 const TRIP_SUB_ROUTES = new Set<string>([
   'spending',
@@ -61,19 +71,51 @@ function parseLocationRoute(): RouteState {
   return { view: 'my-trips' };
 }
 
-export function App() {
+interface AppContentProps {
+  clerkConfigured: boolean;
+  authLoaded: boolean;
+  isSignedIn: boolean;
+  onlineUserId: string | null;
+  onlineUsername: string | null;
+  getToken: (() => Promise<string | null>) | null;
+  onSignOut?: () => void;
+}
+
+function getInviteCodeFromLocation(): string | null {
+  const path = window.location.pathname.replace(/\/+$/, '') || '/';
+  if (path.startsWith('/join/')) {
+    const code = decodeURIComponent(path.slice('/join/'.length));
+    if (code) return code;
+  }
+  const q = new URLSearchParams(window.location.search).get('code');
+  return q ? q.trim() : null;
+}
+
+export function AppContent({
+  clerkConfigured,
+  authLoaded,
+  isSignedIn,
+  onlineUserId,
+  onlineUsername,
+  getToken,
+  onSignOut,
+}: AppContentProps) {
   const [theme, setTheme] = useState<ThemeMode>(() => tripRepository.getTheme());
   const [route, setRoute] = useState<RouteState>(() => parseLocationRoute());
   const [isExiting, setIsExiting] = useState(false);
   const [bulletinScrollKey, setBulletinScrollKey] = useState(0);
   const [openAddExpenseOnSpending, setOpenAddExpenseOnSpending] = useState(false);
+  const [pendingJoinCode, setPendingJoinCode] = useState<string | undefined>(() => {
+    const fromUrl = getInviteCodeFromLocation();
+    return fromUrl || undefined;
+  });
 
   const [trips, setTrips] = useState<Trip[]>(() => tripRepository.getTrips());
   const [personalLabels, setPersonalLabels] = useState<Record<string, string>>(() =>
     tripRepository.getPersonalLabels()
   );
 
-  // Join pending preview state
+  // Join pending preview state (offline/local preview fallback)
   const [activeJoinPreview, setActiveJoinPreview] = useState<JoinPreviewTrip | null>(() => {
     const initial = parseLocationRoute();
     if (initial.view === 'join') {
@@ -88,6 +130,91 @@ export function App() {
 
   // Undo remove toast
   const [removedTrip, setRemovedTrip] = useState<Trip | null>(null);
+
+  const supabaseClient = useMemo(() => {
+    if (!isSignedIn || !getToken || !hasSupabaseConfig()) return null;
+    return createClerkSupabaseClient(getToken);
+  }, [isSignedIn, getToken]);
+
+  const refreshTrips = useCallback(() => {
+    setTrips(tripRepository.getTrips());
+    setPersonalLabels(tripRepository.getPersonalLabels());
+  }, []);
+
+  const refreshOnlineData = useCallback(async () => {
+    if (!supabaseClient || !onlineUserId) return;
+    const snapshot = await fetchOnlineSnapshot(supabaseClient, onlineUserId);
+    tripRepository.hydrateOnlineSnapshot(snapshot);
+    refreshTrips();
+  }, [supabaseClient, onlineUserId, refreshTrips]);
+
+  // Save invite code while signed out so user returns to it right after login/signup
+  useEffect(() => {
+    if (authLoaded && !isSignedIn) {
+      const code = getInviteCodeFromLocation();
+      if (code) {
+        try {
+          window.sessionStorage.setItem(PENDING_INVITE_KEY, code);
+        } catch {
+          // Ignore storage error
+        }
+      }
+    }
+  }, [authLoaded, isSignedIn]);
+
+  // Connect online session + initial fetch + Realtime + reconnect reload
+  useEffect(() => {
+    if (!isSignedIn || !onlineUserId || !onlineUsername) {
+      tripRepository.setOnlineSession(null, null, null);
+      refreshTrips();
+      return;
+    }
+
+    tripRepository.setOnlineSession(onlineUserId, onlineUsername, supabaseClient);
+
+    // Check if visitor had opened an invite before signing in
+    try {
+      const savedInvite =
+        window.sessionStorage.getItem(PENDING_INVITE_KEY) || getInviteCodeFromLocation();
+      if (savedInvite) {
+        window.sessionStorage.removeItem(PENDING_INVITE_KEY);
+        setPendingJoinCode(savedInvite);
+        window.history.replaceState({}, '', '/add');
+        setRoute({ view: 'add' });
+      }
+    } catch {
+      // Ignore storage error
+    }
+
+    if (!supabaseClient || !getToken) {
+      refreshTrips();
+      return;
+    }
+
+    let cancelled = false;
+    void (async () => {
+      await syncUserProfile(supabaseClient, onlineUserId, onlineUsername);
+      if (cancelled) return;
+      await refreshOnlineData();
+    })();
+
+    const unsubscribe = subscribeOnlineTrips(supabaseClient, getToken, () => {
+      void refreshOnlineData();
+    });
+
+    const onReconnect = () => {
+      void refreshOnlineData();
+    };
+    window.addEventListener('online', onReconnect);
+    window.addEventListener('focus', onReconnect);
+
+    return () => {
+      cancelled = true;
+      unsubscribe();
+      window.removeEventListener('online', onReconnect);
+      window.removeEventListener('focus', onReconnect);
+    };
+  }, [isSignedIn, onlineUserId, onlineUsername, supabaseClient, getToken, refreshOnlineData, refreshTrips]);
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
@@ -106,11 +233,6 @@ export function App() {
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
   }, []);
-
-  function refreshTrips() {
-    setTrips(tripRepository.getTrips());
-    setPersonalLabels(tripRepository.getPersonalLabels());
-  }
 
   function toggleTheme() {
     setTheme((t) => (t === 'light' ? 'dark' : 'light'));
@@ -188,7 +310,25 @@ export function App() {
           showPauseControl={route.view === 'my-trips' || isMainTripRoute}
         />
 
-        {!isMainTripRoute && <AppHeader theme={theme} onToggleTheme={toggleTheme} />}
+        {!isMainTripRoute && (
+          <AppHeader
+            theme={theme}
+            onToggleTheme={toggleTheme}
+            username={onlineUsername ?? undefined}
+            onSignOut={isSignedIn ? onSignOut : undefined}
+          />
+        )}
+
+        {clerkConfigured && !authLoaded ? (
+          <WelcomeAuthScreen clerkConfigured />
+        ) : !isSignedIn &&
+          !(
+            !clerkConfigured &&
+            typeof window !== 'undefined' &&
+            new URLSearchParams(window.location.search).has('local')
+          ) ? (
+          <WelcomeAuthScreen clerkConfigured={clerkConfigured} />
+        ) : null}
 
         {route.view === 'my-trips' && (
           <>
@@ -201,6 +341,12 @@ export function App() {
                   <p className="empty-subtitle">
                     Tap + to create a trip or join your friends.
                   </p>
+                  {isSignedIn && tripRepository.getBrowserOnlyTripsCount() > 0 && (
+                    <p className="field-hint" style={{ marginTop: '10px' }}>
+                      Browser-only trips saved on this device before sign-in are preserved locally
+                      and still need to be imported to sync online.
+                    </p>
+                  )}
                 </div>
               ) : (
                 <div className="trips-grid">
@@ -248,20 +394,36 @@ export function App() {
         {route.view === 'add' && (
           <AddActionScreen
             isExiting={isExiting}
-            onBack={() => navigateBackWithTransition('/', { view: 'my-trips' })}
+            onBack={() => {
+              setPendingJoinCode(undefined);
+              navigateBackWithTransition('/', { view: 'my-trips' });
+            }}
             onTripCreated={handleTripCreated}
             onJoinedTrip={handleJoinedTrip}
+            onRefreshOnline={refreshOnlineData}
+            initialJoinCode={pendingJoinCode}
           />
         )}
 
-        {route.view === 'join' && (
-          <JoinWaitingScreen
-            tripId={route.tripId}
-            preview={activeJoinPreview}
-            isExiting={isExiting}
-            onBack={() => navigateBackWithTransition('/', { view: 'my-trips' })}
-          />
-        )}
+        {route.view === 'join' &&
+          (isSignedIn ? (
+            <AddActionScreen
+              isExiting={isExiting}
+              onBack={() => navigateBackWithTransition('/', { view: 'my-trips' })}
+              onTripCreated={handleTripCreated}
+              onJoinedTrip={handleJoinedTrip}
+              onRefreshOnline={refreshOnlineData}
+              initialTab="join"
+              initialJoinCode={route.tripId}
+            />
+          ) : (
+            <JoinWaitingScreen
+              tripId={route.tripId}
+              preview={activeJoinPreview}
+              isExiting={isExiting}
+              onBack={() => navigateBackWithTransition('/', { view: 'my-trips' })}
+            />
+          ))}
 
         {route.view === 'trip' &&
           (activeTrip && tripRepository.isViewerRemovedFromTrip(activeTrip.id) ? (
@@ -512,6 +674,41 @@ export function App() {
         )}
       </div>
     </div>
+  );
+}
+
+function ClerkAppBridge() {
+  const { isLoaded, isSignedIn, getToken } = useAuth();
+  const { user } = useUser();
+  const { signOut } = useClerk();
+
+  return (
+    <AppContent
+      clerkConfigured
+      authLoaded={isLoaded}
+      isSignedIn={Boolean(isSignedIn && user)}
+      onlineUserId={user?.id ?? null}
+      onlineUsername={user?.username ?? user?.firstName ?? user?.id ?? null}
+      getToken={getToken}
+      onSignOut={() => void signOut({ redirectUrl: '/' })}
+    />
+  );
+}
+
+export function App({ clerkConfigured = false }: { clerkConfigured?: boolean }) {
+  if (clerkConfigured) {
+    return <ClerkAppBridge />;
+  }
+
+  return (
+    <AppContent
+      clerkConfigured={false}
+      authLoaded
+      isSignedIn={false}
+      onlineUserId={null}
+      onlineUsername={null}
+      getToken={null}
+    />
   );
 }
 

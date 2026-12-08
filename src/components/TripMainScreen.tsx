@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, MapPin, Megaphone, Moon, Plus, Sun, Wallet } from 'lucide-react';
-import { CURRENT_USER } from '../data/mockTrips';
+import { ArrowLeft, Check, Copy, Link2, MapPin, Megaphone, Moon, Plus, Sun, Wallet } from 'lucide-react';
+import { tripRepository } from '../services/tripRepository';
 import type { ThemeMode, Trip } from '../types/trip';
 import { InteractiveRouteMap } from './InteractiveRouteMap';
 import { MiniNotepadIcon } from './OrbitIcons';
@@ -30,7 +30,9 @@ export function TripMainScreen({
   onOpenAddExpense,
 }: TripMainScreenProps) {
   const [addMenuOpen, setAddMenuOpen] = useState(false);
+  const [copiedType, setCopiedType] = useState<'code' | 'link' | null>(null);
   const addMenuAreaRef = useRef<HTMLDivElement>(null);
+  const currentUsername = tripRepository.getCurrentUsername();
 
   useEffect(() => {
     if (!addMenuOpen) return;
@@ -124,9 +126,60 @@ export function TripMainScreen({
           >
             {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
           </button>
-          <span className="user-pill">@{CURRENT_USER.username}</span>
+          <span className="user-pill">@{currentUsername}</span>
         </div>
       </header>
+
+      {trip.joinCode && (
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '8px',
+            flexWrap: 'wrap',
+            padding: '7px 12px',
+            marginBottom: '8px',
+            borderRadius: '12px',
+            backgroundColor: 'var(--bg-card)',
+            border: '1px solid var(--border-warm)',
+            fontSize: '12.5px',
+          }}
+        >
+          <span style={{ fontWeight: 700, letterSpacing: '0.04em' }}>
+            Code: {trip.joinCode}
+          </span>
+          <div style={{ display: 'flex', gap: '6px' }}>
+            <button
+              type="button"
+              className="back-btn"
+              style={{ minHeight: '28px', padding: '3px 9px', fontSize: '12px' }}
+              onClick={() => {
+                void navigator.clipboard?.writeText(trip.joinCode ?? '');
+                setCopiedType('code');
+                window.setTimeout(() => setCopiedType(null), 1600);
+              }}
+            >
+              {copiedType === 'code' ? <Check size={12} /> : <Copy size={12} />}
+              <span>{copiedType === 'code' ? 'Copied' : 'Copy code'}</span>
+            </button>
+            <button
+              type="button"
+              className="back-btn"
+              style={{ minHeight: '28px', padding: '3px 9px', fontSize: '12px' }}
+              onClick={() => {
+                const inviteUrl = `${window.location.origin}/join/${encodeURIComponent(trip.joinCode ?? '')}`;
+                void navigator.clipboard?.writeText(inviteUrl);
+                setCopiedType('link');
+                window.setTimeout(() => setCopiedType(null), 1600);
+              }}
+            >
+              {copiedType === 'link' ? <Check size={12} /> : <Link2 size={12} />}
+              <span>{copiedType === 'link' ? 'Link copied' : 'Invite link'}</span>
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Interactive Route Map */}
       <InteractiveRouteMap trip={trip} />

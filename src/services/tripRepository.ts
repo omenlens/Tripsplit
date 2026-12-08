@@ -1,9 +1,11 @@
+import type { SupabaseClient } from '@supabase/supabase-js';
 import {
   CURRENT_USER,
   INITIAL_TRIPS_SEED,
   PENDING_JOIN_TRIPS,
 } from '../data/mockTrips';
 import { formatMinorCurrency } from '../utils/currency';
+import type { OnlineSnapshot } from './onlineSync';
 import type {
   CreateTripInput,
   JoinPreviewTrip,
@@ -39,9 +41,20 @@ export type JoinResolution =
   | { status: 'pending'; preview: JoinPreviewTrip }
   | { status: 'invalid' };
 
+let activeOnlineUserId: string | null = null;
+let activeOnlineUsername: string | null = null;
+let activeOnlineSupabase: SupabaseClient | null = null;
+
+function resolveStorageKey(key: string): string {
+  if (!activeOnlineUserId) return key;
+  // Theme and browser-only labels stay shared; trip data is scoped per online user
+  if (key === STORAGE_KEYS.theme) return key;
+  return `${key}::online::${activeOnlineUserId}`;
+}
+
 function safeReadJson<T>(key: string, fallback: T): T {
   try {
-    const raw = window.localStorage.getItem(key);
+    const raw = window.localStorage.getItem(resolveStorageKey(key));
     if (!raw) return fallback;
     return JSON.parse(raw) as T;
   } catch {
@@ -51,13 +64,15 @@ function safeReadJson<T>(key: string, fallback: T): T {
 
 function safeWriteJson<T>(key: string, value: T): void {
   try {
-    window.localStorage.setItem(key, JSON.stringify(value));
+    window.localStorage.setItem(resolveStorageKey(key), JSON.stringify(value));
   } catch {
     // Ignore storage quota errors
   }
 }
 
 function ensureSeeded(): void {
+  // Never seed mock trips into an authenticated online account
+  if (activeOnlineUserId) return;
   try {
     const alreadyInit = window.localStorage.getItem(STORAGE_KEYS.initialized);
     if (!alreadyInit) {
@@ -261,7 +276,72 @@ export const tripRepository = {
     }
   },
 
+  setOnlineSession(
+    userId: string | null,
+    username: string | null,
+    supabase: SupabaseClient | null
+  ): void {
+    activeOnlineUserId = userId;
+    activeOnlineUsername = username;
+    activeOnlineSupabase = supabase;
+  },
+
+  isOnlineMode(): boolean {
+    return Boolean(activeOnlineUserId && activeOnlineSupabase);
+  },
+
+  getOnlineSupabase(): SupabaseClient | null {
+    return activeOnlineSupabase;
+  },
+
+  getCurrentUsername(): string {
+    if (activeOnlineUsername) return activeOnlineUsername.replace(/^@+/, '');
+    return this.getCurrentViewerId();
+  },
+
+  getBrowserOnlyTripsCount(): number {
+    try {
+      const raw = window.localStorage.getItem(STORAGE_KEYS.trips);
+      if (!raw) return 0;
+      const parsed = JSON.parse(raw) as Trip[];
+      return Array.isArray(parsed) ? parsed.length : 0;
+    } catch {
+      return 0;
+    }
+  },
+
+  hydrateOnlineSnapshot(snapshot: OnlineSnapshot): void {
+    if (!activeOnlineUserId) return;
+    safeWriteJson(STORAGE_KEYS.trips, snapshot.trips);
+    safeWriteJson(STORAGE_KEYS.crew, snapshot.crewByTrip);
+    safeWriteJson(
+      STORAGE_KEYS.expenses,
+      Object.values(snapshot.expensesByTrip).flat()
+    );
+    safeWriteJson(
+      STORAGE_KEYS.settlements,
+      Object.values(snapshot.settlementsByTrip).flat()
+    );
+    safeWriteJson(
+      STORAGE_KEYS.notices,
+      Object.values(snapshot.noticesByTrip).flat()
+    );
+    safeWriteJson(
+      STORAGE_KEYS.todos,
+      Object.values(snapshot.todosByTrip).flat()
+    );
+    const notesObj: Record<string, string> = {};
+    for (const [k, content] of Object.entries(snapshot.notesByKey)) {
+      const [tripId, uid] = k.split(':');
+      if (tripId && uid) {
+        notesObj[`${uid}::${tripId}`] = content;
+      }
+    }
+    safeWriteJson(STORAGE_KEYS.privateNotes, notesObj);
+  },
+
   getCurrentViewerId(): string {
+    if (activeOnlineUserId) return activeOnlineUserId;
     try {
       const params = new URLSearchParams(window.location.search);
       const viewer = params.get('viewer')?.trim();
@@ -286,6 +366,17 @@ export const tripRepository = {
     const allNotes = safeReadJson<Record<string, string>>(STORAGE_KEYS.privateNotes, {});
     allNotes[`${userId}::${tripId}`] = text;
     safeWriteJson(STORAGE_KEYS.privateNotes, allNotes);
+    if (activeOnlineSupabase && activeOnlineUserId) {
+      void activeOnlineSupabase.from('trip_notes').upsert(
+        {
+          trip_id: tripId,
+          user_id: activeOnlineUserId,
+          content: text,
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: 'trip_id,user_id' }
+      );
+    }
   },
 
   // Trip To-do List: scoped per tripId
@@ -306,17 +397,37 @@ export const tripRepository = {
       createdAt: new Date().toISOString(),
     };
     safeWriteJson(STORAGE_KEYS.todos, [...allTodos, newItem]);
+    if (activeOnlineSupabase && activeOnlineUserId) {
+      void activeOnlineSupabase.from('trip_todos').insert({
+        id: newItem.id,
+        trip_id: tripId,
+        text: newItem.text,
+        completed: newItem.completed,
+        created_by: activeOnlineUserId,
+        created_at: newItem.createdAt,
+      });
+    }
     return this.getTodos(tripId);
   },
 
   toggleTodo(tripId: string, todoId: string): TripTodoItem[] {
     const allTodos = safeReadJson<TripTodoItem[]>(STORAGE_KEYS.todos, []);
-    const next = allTodos.map((item) =>
-      item.id === todoId && item.tripId === tripId
-        ? { ...item, completed: !item.completed }
-        : item
-    );
+    let toggledVal: boolean | null = null;
+    const next = allTodos.map((item) => {
+      if (item.id === todoId && item.tripId === tripId) {
+        toggledVal = !item.completed;
+        return { ...item, completed: toggledVal };
+      }
+      return item;
+    });
     safeWriteJson(STORAGE_KEYS.todos, next);
+    if (activeOnlineSupabase && toggledVal !== null) {
+      void activeOnlineSupabase
+        .from('trip_todos')
+        .update({ completed: toggledVal })
+        .eq('id', todoId)
+        .eq('trip_id', tripId);
+    }
     return this.getTodos(tripId);
   },
 
@@ -324,6 +435,9 @@ export const tripRepository = {
     const allTodos = safeReadJson<TripTodoItem[]>(STORAGE_KEYS.todos, []);
     const next = allTodos.filter((item) => !(item.id === todoId && item.tripId === tripId));
     safeWriteJson(STORAGE_KEYS.todos, next);
+    if (activeOnlineSupabase) {
+      void activeOnlineSupabase.from('trip_todos').delete().eq('id', todoId).eq('trip_id', tripId);
+    }
     return this.getTodos(tripId);
   },
 
@@ -351,6 +465,15 @@ export const tripRepository = {
       createdAt: new Date().toISOString(),
     };
     safeWriteJson(STORAGE_KEYS.notices, [...allNotices, newNotice]);
+    if (activeOnlineSupabase && activeOnlineUserId) {
+      void activeOnlineSupabase.from('trip_notices').insert({
+        id: newNotice.id,
+        trip_id: tripId,
+        author_id: activeOnlineUserId,
+        body: newNotice.body,
+        created_at: newNotice.createdAt,
+      });
+    }
     return newNotice;
   },
 
@@ -364,6 +487,9 @@ export const tripRepository = {
       (n) => !(n.id === noticeId && n.tripId === tripId && n.authorId === viewerId)
     );
     safeWriteJson(STORAGE_KEYS.notices, next);
+    if (activeOnlineSupabase) {
+      void activeOnlineSupabase.from('trip_notices').delete().eq('id', noticeId).eq('trip_id', tripId);
+    }
     return this.getNotices(tripId);
   },
 
@@ -708,6 +834,13 @@ export const tripRepository = {
     );
     safeWriteJson(STORAGE_KEYS.trips, updatedTrips);
 
+    if (activeOnlineSupabase) {
+      void activeOnlineSupabase
+        .from('trips')
+        .update({ stops: nextStops, updated_at: new Date().toISOString() })
+        .eq('id', tripId);
+    }
+
     return {
       trip: updatedTrips.find((t) => t.id === tripId) ?? null,
       insertedStopId: newStop.id,
@@ -752,6 +885,16 @@ export const tripRepository = {
           STORAGE_KEYS.expenses,
           all.map((e) => (e.id === existing.id ? updated : e))
         );
+        if (activeOnlineSupabase) {
+          void activeOnlineSupabase.from('trip_expenses').upsert({
+            id: updated.id,
+            trip_id: updated.tripId,
+            scope: updated.scope,
+            owner_id: updated.ownerId,
+            payload: updated,
+            updated_at: nowIso,
+          });
+        }
         return updated;
       }
     }
@@ -763,6 +906,17 @@ export const tripRepository = {
       updatedAt: nowIso,
     };
     safeWriteJson(STORAGE_KEYS.expenses, [created, ...all]);
+    if (activeOnlineSupabase) {
+      void activeOnlineSupabase.from('trip_expenses').insert({
+        id: created.id,
+        trip_id: created.tripId,
+        scope: created.scope,
+        owner_id: created.ownerId,
+        payload: created,
+        created_at: nowIso,
+        updated_at: nowIso,
+      });
+    }
     return created;
   },
 
@@ -811,6 +965,9 @@ export const tripRepository = {
       STORAGE_KEYS.expenses,
       all.filter((e) => e.id !== expenseId)
     );
+    if (activeOnlineSupabase) {
+      void activeOnlineSupabase.from('trip_expenses').delete().eq('id', expenseId).eq('trip_id', tripId);
+    }
 
     // Idempotent Bulletin notice: never post twice for the same expenseId
     const audited = safeReadJson<string[]>(STORAGE_KEYS.deletedExpenseAudit, []);
@@ -856,6 +1013,9 @@ export const tripRepository = {
           )
       )
     );
+    if (activeOnlineSupabase) {
+      void activeOnlineSupabase.from('trip_expenses').delete().eq('id', expenseId).eq('trip_id', tripId);
+    }
   },
 
   // Settlement Payments (persisted per tripId)
@@ -890,6 +1050,19 @@ export const tripRepository = {
       createdAt: new Date().toISOString(),
     };
     safeWriteJson(STORAGE_KEYS.settlements, [payment, ...all]);
+    if (activeOnlineSupabase) {
+      void activeOnlineSupabase.from('trip_settlements').insert({
+        id: payment.id,
+        trip_id: payment.tripId,
+        from_user_id: payment.fromMemberId,
+        to_user_id: payment.toMemberId,
+        from_confirmed: false,
+        to_confirmed: false,
+        payload: payment,
+        created_at: payment.createdAt,
+        updated_at: payment.createdAt,
+      });
+    }
     return payment;
   },
 
@@ -966,7 +1139,19 @@ export const tripRepository = {
       };
     });
     safeWriteJson(STORAGE_KEYS.trips, updatedTrips);
-    return updatedTrips.find((t) => t.id === tripId) ?? null;
+    const updatedTrip = updatedTrips.find((t) => t.id === tripId) ?? null;
+    if (activeOnlineSupabase && updatedTrip) {
+      void activeOnlineSupabase
+        .from('trips')
+        .update({
+          start_location: updatedTrip.startLocation,
+          end_location: updatedTrip.endLocation,
+          stops: updatedTrip.stops ?? [],
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', tripId);
+    }
+    return updatedTrip;
   },
 
   updateLegTravelMode(
@@ -986,6 +1171,16 @@ export const tripRepository = {
       };
     });
     safeWriteJson(STORAGE_KEYS.trips, updatedTrips);
-    return updatedTrips.find((t) => t.id === tripId) ?? null;
+    const updatedTrip = updatedTrips.find((t) => t.id === tripId) ?? null;
+    if (activeOnlineSupabase && updatedTrip) {
+      void activeOnlineSupabase
+        .from('trips')
+        .update({
+          stops: updatedTrip.stops ?? [],
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', tripId);
+    }
+    return updatedTrip;
   },
 };

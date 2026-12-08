@@ -1,13 +1,17 @@
-import { Moon, Sun } from 'lucide-react';
+import { LogOut, Moon, Sun } from 'lucide-react';
 import { CURRENT_USER } from '../data/mockTrips';
 import type { ThemeMode } from '../types/trip';
 
 interface AppHeaderProps {
   theme: ThemeMode;
   onToggleTheme: () => void;
+  username?: string;
+  onSignOut?: () => void;
 }
 
-export function AppHeader({ theme, onToggleTheme }: AppHeaderProps) {
+export function AppHeader({ theme, onToggleTheme, username, onSignOut }: AppHeaderProps) {
+  const displayUsername = (username || CURRENT_USER.username).replace(/^@+/, '');
+  const initial = displayUsername.charAt(0).toUpperCase() || CURRENT_USER.initial;
   return (
     <header className="app-header">
       <div className="brand-mark" aria-label="Tripsplit">
@@ -51,12 +55,24 @@ export function AppHeader({ theme, onToggleTheme }: AppHeaderProps) {
           {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
         </button>
 
-        <div className="user-pill" aria-label={`Signed in locally as @${CURRENT_USER.username}`}>
+        <div className="user-pill" aria-label={`Signed in as @${displayUsername}`}>
           <span className="user-avatar" aria-hidden="true">
-            {CURRENT_USER.initial}
+            {initial}
           </span>
-          <span>@{CURRENT_USER.username}</span>
+          <span>@{displayUsername}</span>
         </div>
+
+        {onSignOut && (
+          <button
+            type="button"
+            className="theme-toggle-btn"
+            onClick={onSignOut}
+            aria-label="Sign out"
+            title="Sign out"
+          >
+            <LogOut size={16} />
+          </button>
+        )}
       </div>
     </header>
   );

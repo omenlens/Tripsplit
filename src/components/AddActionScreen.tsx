@@ -6,6 +6,7 @@ import {
   PENDING_JOIN_CODE,
 } from '../data/mockTrips';
 import { tripRepository } from '../services/tripRepository';
+import { createOnlineTripRpc, joinOnlineTripRpc } from '../services/onlineSync';
 import type { CreateTripInput, CurrencyCode, Trip } from '../types/trip';
 import { formatJoinedDateTime } from '../utils/dateTime';
 
@@ -16,6 +17,9 @@ interface AddActionScreenProps {
   onBack: () => void;
   onTripCreated: (trip: Trip) => void;
   onJoinedTrip: (trip: Trip) => void;
+  onRefreshOnline?: () => Promise<void>;
+  initialTab?: AddTab;
+  initialJoinCode?: string;
 }
 
 const CURRENCIES: CurrencyCode[] = ['INR', 'USD', 'EUR', 'GBP', 'AED', 'JPY', 'SGD'];
@@ -25,9 +29,14 @@ export function AddActionScreen({
   onBack,
   onTripCreated,
   onJoinedTrip,
+  onRefreshOnline,
+  initialTab,
+  initialJoinCode,
 }: AddActionScreenProps) {
   const viewerId = tripRepository.getCurrentViewerId();
-  const [activeTab, setActiveTab] = useState<AddTab>('create');
+  const displayHandle = tripRepository.getCurrentUsername();
+  const isOnline = tripRepository.isOnlineMode();
+  const [activeTab, setActiveTab] = useState<AddTab>(initialTab ?? (initialJoinCode ? 'join' : 'create'));
 
   // Create Trip state
   const [name, setName] = useState('');
@@ -41,12 +50,12 @@ export function AddActionScreen({
   const [isSaving, setIsSaving] = useState(false);
 
   // Join Trip via Code state
-  const [joinCodeInput, setJoinCodeInput] = useState('');
-  const [joinDisplayName, setJoinDisplayName] = useState(`@${viewerId}`);
+  const [joinCodeInput, setJoinCodeInput] = useState(initialJoinCode ?? '');
+  const [joinDisplayName, setJoinDisplayName] = useState(`@${displayHandle}`);
   const [joinError, setJoinError] = useState('');
   const [isJoining, setIsJoining] = useState(false);
 
-  function handleCreateSubmit(e: FormEvent) {
+  async function handleCreateSubmit(e: FormEvent) {
     e.preventDefault();
     const errors: Record<string, string> = {};
 
@@ -80,12 +89,27 @@ export function AddActionScreen({
       endDate,
       baseCurrency,
     };
+
+    const onlineSb = tripRepository.getOnlineSupabase();
+    if (isOnline && onlineSb) {
+      const res = await createOnlineTripRpc(onlineSb, payload, displayHandle);
+      if (res.error || !res.trip) {
+        setIsSaving(false);
+        setCreateErrors({ name: res.error ?? 'Could not create trip.' });
+        return;
+      }
+      if (onRefreshOnline) await onRefreshOnline();
+      setIsSaving(false);
+      onTripCreated(res.trip);
+      return;
+    }
+
     const created = tripRepository.createTrip(payload);
     setIsSaving(false);
     onTripCreated(created);
   }
 
-  function handleJoinSubmit(e: FormEvent) {
+  async function handleJoinSubmit(e: FormEvent) {
     e.preventDefault();
     if (!joinCodeInput.trim()) {
       setJoinError('Enter a join code or trip link.');
@@ -93,6 +117,31 @@ export function AddActionScreen({
     }
 
     setIsJoining(true);
+    const onlineSb = tripRepository.getOnlineSupabase();
+    if (isOnline && onlineSb) {
+      const rpcRes = await joinOnlineTripRpc(
+        onlineSb,
+        joinCodeInput,
+        joinDisplayName,
+        displayHandle
+      );
+      if (!rpcRes.ok) {
+        setIsJoining(false);
+        setJoinError(rpcRes.error);
+        return;
+      }
+      if (onRefreshOnline) await onRefreshOnline();
+      const joinedTrip = tripRepository.getTripById(rpcRes.tripId);
+      setIsJoining(false);
+      if (!joinedTrip) {
+        setJoinError('Joined trip, but could not load it yet. Please refresh.');
+        return;
+      }
+      setJoinError('');
+      onJoinedTrip(joinedTrip);
+      return;
+    }
+
     const result = tripRepository.joinTripImmediately(
       joinCodeInput,
       joinDisplayName,

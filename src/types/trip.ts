@@ -130,6 +130,8 @@ export interface TripSettlementPayment {
   createdAt: string;
   confirmedByViewerId?: string;
   confirmedAt?: string;
+  fromConfirmed?: boolean;
+  toConfirmed?: boolean;
 }
 
 export type TripStatus = 'active' | 'completed';
@@ -168,6 +170,8 @@ export interface Trip {
   endDate: string;
   baseCurrency: CurrencyCode;
   adminUsername: string;
+  joinCode?: string;
+  isOpen?: boolean;
   theme: RouteIllustrationTheme;
   stops?: TripStop[];
   createdAt: string;

@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { ArrowLeft, Trash2, Users } from 'lucide-react';
 import { tripRepository } from '../services/tripRepository';
+import { removeOnlineCrewMemberRpc } from '../services/onlineSync';
 import type { Trip, TripCrewMember } from '../types/trip';
 import { formatJoinedDateTime } from '../utils/dateTime';
 
@@ -52,8 +53,22 @@ export function CrewScreen({
     setError('');
   }, [trip.id, trip.maxTravellers]);
 
-  function handleConfirmRemove() {
+  async function handleConfirmRemove() {
     if (!removeTarget) return;
+    const onlineSb = tripRepository.getOnlineSupabase();
+    if (tripRepository.isOnlineMode() && onlineSb) {
+      const rpcRes = await removeOnlineCrewMemberRpc(onlineSb, trip.id, removeTarget.id);
+      if (!rpcRes.ok) {
+        setError(rpcRes.error ?? 'Could not remove crew member.');
+        setRemoveTarget(null);
+        return;
+      }
+      setRemoveTarget(null);
+      setError('');
+      onTripUpdated();
+      return;
+    }
+
     const result = tripRepository.removeCrewMember(trip.id, removeTarget.id, viewerId);
     if (result.error) {
       setError(result.error);
