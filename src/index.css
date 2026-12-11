@@ -1971,6 +1971,21 @@ button {
   animation: destDashFlow 1.4s linear infinite;
 }
 
+.route-connect-draw {
+  stroke-dasharray: 100;
+  stroke-dashoffset: 100;
+  animation: routeConnectDraw 1.5s var(--ease-out) forwards;
+}
+
+@keyframes routeConnectDraw {
+  from {
+    stroke-dashoffset: 100;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
 @keyframes destDashFlow {
   from {
     stroke-dashoffset: 0;
@@ -3474,8 +3489,10 @@ button {
   .orbit-counter,
   .orbit-rim,
   .route-map-dash,
-  .dest-map-dash {
+  .dest-map-dash,
+  .route-connect-draw {
     animation: none !important;
+    stroke-dashoffset: 0 !important;
   }
 
   .scenery-slide,

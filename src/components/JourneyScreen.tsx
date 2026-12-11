@@ -11,6 +11,7 @@ import {
   ExternalLink,
   Flag,
   Footprints,
+  Hand,
   LocateFixed,
   MapPin,
   Minus,
@@ -170,6 +171,8 @@ export function JourneyScreen({
   // Offline interactive pan & zoom state (used when Google Maps JS SDK is unavailable)
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
+  const [handPanEnabled, setHandPanEnabled] = useState(true);
+  const [isPanning, setIsPanning] = useState(false);
   const dragRef = useRef<{ active: boolean; startX: number; startY: number; origX: number; origY: number }>({
     active: false,
     startX: 0,
@@ -177,6 +180,7 @@ export function JourneyScreen({
     origX: 0,
     origY: 0,
   });
+  const touchPanRef = useRef<{ active: boolean; startX: number; startY: number; origX: number; origY: number } | null>(null);
   const pinchRef = useRef<{
     startDist: number;
     startZoom: number;
@@ -654,6 +658,13 @@ export function JourneyScreen({
   }
 
   function handlePointerDown(e: PointerEvent<HTMLDivElement>) {
+    if (!handPanEnabled || e.pointerType === 'touch') return;
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // ignore if pointer capture is unsupported
+    }
+    setIsPanning(true);
     dragRef.current = {
       active: true,
       startX: e.clientX,
@@ -664,15 +675,25 @@ export function JourneyScreen({
   }
 
   function handlePointerMove(e: PointerEvent<HTMLDivElement>) {
-    if (!dragRef.current.active) return;
+    if (!dragRef.current.active || !handPanEnabled || e.pointerType === 'touch') return;
     setPan({
       x: dragRef.current.origX + (e.clientX - dragRef.current.startX),
       y: dragRef.current.origY + (e.clientY - dragRef.current.startY),
     });
   }
 
-  function handlePointerUp() {
+  function handlePointerUp(e?: PointerEvent<HTMLDivElement>) {
+    if (e) {
+      try {
+        if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+          e.currentTarget.releasePointerCapture(e.pointerId);
+        }
+      } catch {
+        // ignore
+      }
+    }
     dragRef.current.active = false;
+    setIsPanning(false);
   }
 
   function zoomTowardClientPoint(
@@ -702,8 +723,20 @@ export function JourneyScreen({
   }
 
   function handleTouchStart(e: TouchEvent<HTMLDivElement>) {
-    if (e.touches.length === 2) {
+    if (e.touches.length === 1 && handPanEnabled) {
+      pinchRef.current = null;
+      setIsPanning(true);
+      touchPanRef.current = {
+        active: true,
+        startX: e.touches[0].clientX,
+        startY: e.touches[0].clientY,
+        origX: pan.x,
+        origY: pan.y,
+      };
+    } else if (e.touches.length === 2) {
       dragRef.current.active = false;
+      touchPanRef.current = null;
+      setIsPanning(false);
       const dist = Math.hypot(
         e.touches[0].clientX - e.touches[1].clientX,
         e.touches[0].clientY - e.touches[1].clientY
@@ -713,7 +746,12 @@ export function JourneyScreen({
   }
 
   function handleTouchMove(e: TouchEvent<HTMLDivElement>) {
-    if (e.touches.length === 2 && pinchRef.current) {
+    if (e.touches.length === 1 && touchPanRef.current?.active && handPanEnabled) {
+      setPan({
+        x: touchPanRef.current.origX + (e.touches[0].clientX - touchPanRef.current.startX),
+        y: touchPanRef.current.origY + (e.touches[0].clientY - touchPanRef.current.startY),
+      });
+    } else if (e.touches.length === 2 && pinchRef.current) {
       const dist = Math.hypot(
         e.touches[0].clientX - e.touches[1].clientX,
         e.touches[0].clientY - e.touches[1].clientY
@@ -736,6 +774,8 @@ export function JourneyScreen({
 
   function handleTouchEnd() {
     pinchRef.current = null;
+    touchPanRef.current = null;
+    setIsPanning(false);
   }
 
   return (
@@ -871,11 +911,16 @@ export function JourneyScreen({
               ) : (
           <div
             className="journey-offline-map"
-            style={{ touchAction: 'none' }}
+            style={{
+              touchAction: 'none',
+              userSelect: 'none',
+              cursor: handPanEnabled ? (isPanning ? 'grabbing' : 'grab') : 'default',
+            }}
             onPointerDown={handlePointerDown}
             onPointerMove={handlePointerMove}
-            onPointerUp={handlePointerUp}
-            onPointerLeave={handlePointerUp}
+            onPointerUp={(e) => handlePointerUp(e)}
+            onPointerCancel={(e) => handlePointerUp(e)}
+            onPointerLeave={() => handlePointerUp()}
             onWheel={handleWheel}
             onTouchStart={handleTouchStart}
             onTouchMove={handleTouchMove}
@@ -889,7 +934,7 @@ export function JourneyScreen({
               style={{
                 transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
                 transformOrigin: 'center center',
-                transition: dragRef.current.active ? 'none' : 'transform 160ms var(--ease-out)',
+                transition: isPanning ? 'none' : 'transform 160ms var(--ease-out)',
               }}
             >
               {/* Subtle map grid */}
@@ -1034,6 +1079,30 @@ export function JourneyScreen({
                       aria-label="Zoom out"
                     >
                       <Minus size={15} />
+                    </button>
+                    <button
+                      type="button"
+                      className="journey-fit-btn"
+                      aria-pressed={handPanEnabled}
+                      title="Allow moving map left/right/up/down with your hand at any zoom"
+                      style={
+                        handPanEnabled
+                          ? { backgroundColor: 'var(--accent)', color: 'var(--accent-contrast)', borderColor: 'var(--accent)' }
+                          : undefined
+                      }
+                      onClick={() => {
+                        const next = !handPanEnabled;
+                        setHandPanEnabled(next);
+                        if (sdkReady && googleMapRef.current) {
+                          googleMapRef.current.setOptions({
+                            draggable: next,
+                            gestureHandling: next ? 'greedy' : 'none',
+                          });
+                        }
+                      }}
+                    >
+                      <Hand size={14} />
+                      <span>Hand pan</span>
                     </button>
                   </div>
 

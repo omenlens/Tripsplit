@@ -57,7 +57,58 @@ export function MapMarkers3DDefs({ idPrefix = 'm3d' }: MapMarkers3DDefsProps) {
       <filter id={`${idPrefix}-shadow`} x="-40%" y="-40%" width="180%" height="180%">
         <feDropShadow dx="0" dy="3" stdDeviation="2.2" floodColor="#1C140E" floodOpacity="0.34" />
       </filter>
+
+      {/* Golden 3D route glow */}
+      <filter id={`${idPrefix}-route-glow`} x="-25%" y="-25%" width="150%" height="150%">
+        <feGaussianBlur stdDeviation="2.8" result="blur" />
+        <feMerge>
+          <feMergeNode in="blur" />
+          <feMergeNode in="SourceGraphic" />
+        </feMerge>
+      </filter>
+
+      {/* 3D Golden Route Gradient */}
+      <linearGradient id={`${idPrefix}-route-gold`} x1="0%" y1="0%" x2="100%" y2="100%">
+        <stop offset="0%" stopColor="#FFF0B3" />
+        <stop offset="45%" stopColor="#F5B841" />
+        <stop offset="100%" stopColor="#D97706" />
+      </linearGradient>
     </defs>
+  );
+}
+
+/**
+ * Subtle 3D compass-rose medallion beneath a map waypoint, inspired by gilded relief maps.
+ */
+export function CompassHalo3D({
+  x = 0,
+  y = 0,
+  scale = 1,
+}: {
+  x?: number;
+  y?: number;
+  scale?: number;
+}) {
+  return (
+    <g transform={`translate(${x}, ${y}) scale(${scale})`} opacity="0.82" pointerEvents="none">
+      <circle cx="0" cy="0" r="17" fill="rgba(245, 184, 65, 0.14)" />
+      <circle
+        cx="0"
+        cy="0"
+        r="14.5"
+        fill="none"
+        stroke="rgba(245, 184, 65, 0.65)"
+        strokeWidth="1"
+        strokeDasharray="2 3"
+      />
+      {/* 4 cardinal compass points */}
+      <path
+        d="M0 -18 L2.2 -4 L18 0 L2.2 4 L0 18 L-2.2 4 L-18 0 L-2.2 -4 Z"
+        fill="rgba(253, 230, 138, 0.55)"
+        stroke="rgba(146, 64, 14, 0.55)"
+        strokeWidth="0.7"
+      />
+    </g>
   );
 }
 

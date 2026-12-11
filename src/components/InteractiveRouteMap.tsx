@@ -12,7 +12,7 @@ import {
   X,
 } from 'lucide-react';
 import type { TravelLegMode, Trip } from '../types/trip';
-import { Flag3D, MapMarkers3DDefs, Pin3D } from './MapMarkers3D';
+import { CompassHalo3D, Flag3D, MapMarkers3DDefs, Pin3D } from './MapMarkers3D';
 
 interface MapNode {
   id: string;
@@ -60,6 +60,13 @@ export function InteractiveRouteMap({ trip, onOpenJourney }: InteractiveRouteMap
   const [selectedNode, setSelectedNode] = useState<MapNode | null>(null);
   const prevStopIdsRef = useRef<string[]>((trip.stops ?? []).map((s) => s.id));
   const [newlyAddedId, setNewlyAddedId] = useState<string | null>(null);
+  const [routeConnected, setRouteConnected] = useState(false);
+
+  useEffect(() => {
+    setRouteConnected(false);
+    const timer = window.setTimeout(() => setRouteConnected(true), 1500);
+    return () => window.clearTimeout(timer);
+  }, [trip.id]);
 
   useEffect(() => {
     const currentIds = (trip.stops ?? []).map((s) => s.id);
@@ -192,15 +199,69 @@ export function InteractiveRouteMap({ trip, onOpenJourney }: InteractiveRouteMap
             <path d="M20 6 Q28 -4 36 6 Z" fill="var(--border-warm)" />
           </g>
 
-          {/* Dashed Olive Route with gentle flow animation */}
-          <path
-            d={pathD}
-            className="route-map-dash"
-            stroke="var(--route)"
-            strokeWidth="3"
-            strokeLinecap="round"
-            fill="none"
-          />
+          {/* 3D Golden Glowing Route: connects progressively on first open, then flows continuously */}
+          {!routeConnected ? (
+            <>
+              <path
+                d={pathD}
+                transform="translate(0, 2.5)"
+                stroke="rgba(24, 14, 6, 0.34)"
+                strokeWidth="6"
+                strokeLinecap="round"
+                fill="none"
+                pathLength={100}
+                className="route-connect-draw"
+              />
+              <path
+                d={pathD}
+                stroke="rgba(245, 184, 65, 0.42)"
+                strokeWidth="7.5"
+                strokeLinecap="round"
+                fill="none"
+                filter="url(#irm-m3d-route-glow)"
+                pathLength={100}
+                className="route-connect-draw"
+              />
+              <path
+                d={pathD}
+                stroke="url(#irm-m3d-route-gold)"
+                strokeWidth="3.4"
+                strokeLinecap="round"
+                fill="none"
+                pathLength={100}
+                className="route-connect-draw"
+              />
+            </>
+          ) : (
+            <>
+              <path
+                d={pathD}
+                transform="translate(0, 2.5)"
+                className="route-map-dash"
+                stroke="rgba(24, 14, 6, 0.34)"
+                strokeWidth="5.4"
+                strokeLinecap="round"
+                fill="none"
+              />
+              <path
+                d={pathD}
+                className="route-map-dash"
+                stroke="rgba(245, 184, 65, 0.38)"
+                strokeWidth="7"
+                strokeLinecap="round"
+                fill="none"
+                filter="url(#irm-m3d-route-glow)"
+              />
+              <path
+                d={pathD}
+                className="route-map-dash"
+                stroke="url(#irm-m3d-route-gold)"
+                strokeWidth="3.2"
+                strokeLinecap="round"
+                fill="none"
+              />
+            </>
+          )}
 
           {/* Unified Pins: Blue Start, Numbered Amber Stops, Teal Finish with Flag */}
           {nodes.map((node) => {
@@ -239,6 +300,7 @@ export function InteractiveRouteMap({ trip, onOpenJourney }: InteractiveRouteMap
                 }}
               >
                 <circle cx="0" cy="-6" r="22" fill="transparent" />
+                <CompassHalo3D x={0} y={0} scale={0.92} />
 
                 {/* 2.5D/3D Start & Finish Flags aligned at route endpoints */}
                 {node.role === 'Start' && (

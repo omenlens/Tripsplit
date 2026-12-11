@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 're
 import { ArrowLeft, Check, X } from 'lucide-react';
 import { tripRepository } from '../services/tripRepository';
 import type { Trip } from '../types/trip';
-import { Flag3D, MapMarkers3DDefs, Pin3D } from './MapMarkers3D';
+import { CompassHalo3D, Flag3D, MapMarkers3DDefs, Pin3D } from './MapMarkers3D';
 
 interface VerticalNode {
   id: string;
@@ -32,6 +32,13 @@ export function DestinationMapScreen({
   const [isSavingStop, setIsSavingStop] = useState(false);
   const [saveStatus, setSaveStatus] = useState<'idle' | 'saved' | 'error'>('idle');
   const [highlightedStopId, setHighlightedStopId] = useState<string | null>(null);
+  const [routeConnected, setRouteConnected] = useState(false);
+
+  useEffect(() => {
+    setRouteConnected(false);
+    const timer = window.setTimeout(() => setRouteConnected(true), 1500);
+    return () => window.clearTimeout(timer);
+  }, [trip.id]);
 
   const scrollerRef = useRef<HTMLDivElement>(null);
   const preservedScrollRef = useRef<number | null>(null);
@@ -221,26 +228,72 @@ export function DestinationMapScreen({
                       opacity="0.32"
                     />
                   )}
-                  {/* 2.5D path shadow under dotted trail */}
-                  <path
-                    d={segD}
-                    stroke="rgba(41, 28, 14, 0.24)"
-                    strokeWidth={isSelected ? 5.5 : 4.5}
-                    strokeDasharray="7 7"
-                    strokeLinecap="round"
-                    fill="none"
-                    className="dest-map-dash"
-                  />
-                  {/* Moving dotted route */}
-                  <path
-                    d={segD}
-                    stroke={isSelected ? 'var(--accent)' : '#3E2719'}
-                    strokeWidth={isSelected ? 3.6 : 2.9}
-                    strokeDasharray="7 7"
-                    strokeLinecap="round"
-                    fill="none"
-                    className="dest-map-dash"
-                  />
+                  {/* 3D route: connects on first open, then stays continuous 3D glowing dotted path */}
+                  {!routeConnected ? (
+                    <>
+                      <path
+                        d={segD}
+                        transform="translate(0, 2.5)"
+                        stroke="rgba(24, 14, 6, 0.34)"
+                        strokeWidth={isSelected ? 6 : 5}
+                        strokeLinecap="round"
+                        fill="none"
+                        pathLength={100}
+                        className="route-connect-draw"
+                      />
+                      <path
+                        d={segD}
+                        stroke="rgba(245, 184, 65, 0.44)"
+                        strokeWidth={isSelected ? 8.5 : 7}
+                        strokeLinecap="round"
+                        fill="none"
+                        filter="url(#dest-m3d-route-glow)"
+                        pathLength={100}
+                        className="route-connect-draw"
+                      />
+                      <path
+                        d={segD}
+                        stroke={isSelected ? 'var(--accent)' : 'url(#dest-m3d-route-gold)'}
+                        strokeWidth={isSelected ? 3.8 : 3.2}
+                        strokeLinecap="round"
+                        fill="none"
+                        pathLength={100}
+                        className="route-connect-draw"
+                      />
+                    </>
+                  ) : (
+                    <>
+                      <path
+                        d={segD}
+                        transform="translate(0, 2.5)"
+                        stroke="rgba(24, 14, 6, 0.34)"
+                        strokeWidth={isSelected ? 6 : 5}
+                        strokeDasharray="7 7"
+                        strokeLinecap="round"
+                        fill="none"
+                        className="dest-map-dash"
+                      />
+                      <path
+                        d={segD}
+                        stroke="rgba(245, 184, 65, 0.4)"
+                        strokeWidth={isSelected ? 8 : 6.8}
+                        strokeDasharray="7 7"
+                        strokeLinecap="round"
+                        fill="none"
+                        filter="url(#dest-m3d-route-glow)"
+                        className="dest-map-dash"
+                      />
+                      <path
+                        d={segD}
+                        stroke={isSelected ? 'var(--accent)' : 'url(#dest-m3d-route-gold)'}
+                        strokeWidth={isSelected ? 3.8 : 3.1}
+                        strokeDasharray="7 7"
+                        strokeLinecap="round"
+                        fill="none"
+                        className="dest-map-dash"
+                      />
+                    </>
+                  )}
                   {/* Generous 36px invisible touch target */}
                   <path
                     d={segD}
@@ -265,7 +318,8 @@ export function DestinationMapScreen({
                   transform={`translate(${node.x}, ${node.y})`}
                   className={isNew ? 'dest-pin-new' : undefined}
                 >
-                  {/* 2.5D/3D Start & Finish Flags aligned right beside the route endpoint */}
+                  {/* Compass-rose waypoint medallion + 2.5D/3D Start & Finish Flags */}
+                  <CompassHalo3D x={0} y={0} scale={0.95} />
                   {node.role === 'Start' && (
                     <Flag3D variant="start" idPrefix="dest-m3d" x={12} y={0} scale={0.95} />
                   )}
