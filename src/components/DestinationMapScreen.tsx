@@ -2,11 +2,13 @@ import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 're
 import { ArrowLeft, Check, X } from 'lucide-react';
 import { tripRepository } from '../services/tripRepository';
 import type { Trip } from '../types/trip';
+import { Flag3D, MapMarkers3DDefs, Pin3D } from './MapMarkers3D';
 
 interface VerticalNode {
   id: string;
   name: string;
   role: 'Start' | 'Stop' | 'Finish';
+  stopNumber?: number;
   x: number;
   y: number;
 }
@@ -38,10 +40,11 @@ export function DestinationMapScreen({
   // Ordered bottom-to-top: Start at bottom, stops upward, Finish at top
   const orderedLocations = [
     { id: 'start', name: trip.startLocation, role: 'Start' as const },
-    ...(trip.stops ?? []).map((s) => ({
+    ...(trip.stops ?? []).map((s, idx) => ({
       id: s.id,
       name: s.name,
       role: 'Stop' as const,
+      stopNumber: idx + 1,
     })),
     { id: 'finish', name: trip.endLocation, role: 'Finish' as const },
   ];
@@ -183,15 +186,9 @@ export function DestinationMapScreen({
             xmlns="http://www.w3.org/2000/svg"
             style={{ display: 'block' }}
           >
-            {/* Quiet decorative terrain contour lines */}
-            <g opacity="0.32" stroke="var(--border-warm)" strokeWidth="1.2" fill="none">
-              <path d={`M 18 48 Q ${svgWidth * 0.45} 22, ${svgWidth - 18} 58`} />
-              <path d={`M 24 ${svgHeight * 0.36} Q ${svgWidth * 0.55} ${svgHeight * 0.31}, ${svgWidth - 20} ${svgHeight * 0.42}`} />
-              <path d={`M 14 ${svgHeight * 0.68} Q ${svgWidth * 0.48} ${svgHeight * 0.74}, ${svgWidth - 16} ${svgHeight * 0.64}`} />
-              <path d={`M 22 ${svgHeight - 38} Q ${svgWidth * 0.52} ${svgHeight - 58}, ${svgWidth - 22} ${svgHeight - 32}`} />
-            </g>
+            <MapMarkers3DDefs idPrefix="dest-m3d" />
 
-            {/* Tappable dotted path segments between adjacent stops */}
+            {/* Tappable animated dotted path segments between adjacent stops */}
             {nodes.slice(0, -1).map((fromNode, idx) => {
               const toNode = nodes[idx + 1];
               const midY = (fromNode.y + toNode.y) / 2;
@@ -218,20 +215,31 @@ export function DestinationMapScreen({
                     <path
                       d={segD}
                       stroke="var(--accent)"
-                      strokeWidth="9"
+                      strokeWidth="10"
                       strokeLinecap="round"
                       fill="none"
-                      opacity="0.28"
+                      opacity="0.32"
                     />
                   )}
-                  {/* Visible dotted route */}
+                  {/* 2.5D path shadow under dotted trail */}
                   <path
                     d={segD}
-                    stroke={isSelected ? 'var(--accent)' : 'var(--route)'}
-                    strokeWidth={isSelected ? 3.5 : 2.8}
-                    strokeDasharray="6 6"
+                    stroke="rgba(41, 28, 14, 0.24)"
+                    strokeWidth={isSelected ? 5.5 : 4.5}
+                    strokeDasharray="7 7"
                     strokeLinecap="round"
                     fill="none"
+                    className="dest-map-dash"
+                  />
+                  {/* Moving dotted route */}
+                  <path
+                    d={segD}
+                    stroke={isSelected ? 'var(--accent)' : '#3E2719'}
+                    strokeWidth={isSelected ? 3.6 : 2.9}
+                    strokeDasharray="7 7"
+                    strokeLinecap="round"
+                    fill="none"
+                    className="dest-map-dash"
                   />
                   {/* Generous 36px invisible touch target */}
                   <path
@@ -244,7 +252,7 @@ export function DestinationMapScreen({
               );
             })}
 
-            {/* Pins and Labels */}
+            {/* 3D Pins, Start/Finish Flags, and Labels */}
             {nodes.map((node) => {
               const isNew = node.id === highlightedStopId;
               const labelText =
@@ -257,37 +265,23 @@ export function DestinationMapScreen({
                   transform={`translate(${node.x}, ${node.y})`}
                   className={isNew ? 'dest-pin-new' : undefined}
                 >
-                  {isNew && (
-                    <circle cx="0" cy="-10" r="18" fill="var(--accent)" opacity="0.24" />
+                  {/* 2.5D/3D Start & Finish Flags aligned right beside the route endpoint */}
+                  {node.role === 'Start' && (
+                    <Flag3D variant="start" idPrefix="dest-m3d" x={12} y={0} scale={0.95} />
                   )}
-
-                  {/* Finish Flag */}
                   {node.role === 'Finish' && (
-                    <g transform="translate(12, -38)">
-                      <line
-                        x1="0"
-                        y1="0"
-                        x2="0"
-                        y2="26"
-                        stroke="#B88228"
-                        strokeWidth="2.2"
-                        strokeLinecap="round"
-                      />
-                      <circle cx="0" cy="-1.5" r="2.6" fill="#F2B738" />
-                      <path d="M1 0 C8 -2, 13 3, 22 1 L20 12 C12 14, 7 9, 1 11 Z" fill="#E04F33" />
-                      <path d="M1 3.6 C8 1.6, 13 6.4, 21 4.4 L20.4 8 C12.5 10, 7.5 5.2, 1 7.2 Z" fill="#F2B738" />
-                      <path d="M1 7.2 C7.5 5.2, 12.5 10, 20.4 8 L20 12 C12 14, 7 9, 1 11 Z" fill="#3B8C52" />
-                    </g>
+                    <Flag3D variant="finish" idPrefix="dest-m3d" x={12} y={0} scale={0.98} />
                   )}
 
-                  {/* Pin */}
-                  <path
-                    d="M0 -22 C-6.4 -22 -11.5 -16.9 -11.5 -10.5 C-11.5 -2.5 0 4.5 0 4.5 C0 4.5 11.5 -2.5 11.5 -10.5 C11.5 -16.9 6.4 -22 0 -22 Z"
-                    fill={node.role === 'Finish' ? '#3B8C52' : 'var(--accent)'}
-                    stroke="var(--bg-card)"
-                    strokeWidth="1.5"
-                  />
-                  <circle cx="0" cy="-10.5" r="3.6" fill="var(--bg-card)" />
+                  {/* 3D Pin with tip anchored directly at (0, 0) on the route endpoint */}
+                  <g transform="translate(0, -4.5)">
+                    <Pin3D
+                      role={node.role}
+                      stopNumber={node.stopNumber}
+                      idPrefix="dest-m3d"
+                      isHighlighted={isNew}
+                    />
+                  </g>
 
                   {/* Label Pill */}
                   <g transform={`translate(${-pillW / 2}, 10)`}>

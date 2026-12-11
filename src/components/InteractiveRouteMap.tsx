@@ -12,6 +12,7 @@ import {
   X,
 } from 'lucide-react';
 import type { TravelLegMode, Trip } from '../types/trip';
+import { Flag3D, MapMarkers3DDefs, Pin3D } from './MapMarkers3D';
 
 interface MapNode {
   id: string;
@@ -158,6 +159,7 @@ export function InteractiveRouteMap({ trip, onOpenJourney }: InteractiveRouteMap
           style={{ display: 'block' }}
         >
           {/* Muted terrain washes & faint contour lines */}
+          <MapMarkers3DDefs idPrefix="irm-m3d" />
           <ellipse cx={svgWidth * 0.25} cy="128" rx="110" ry="36" fill="var(--route)" opacity="0.06" />
           <ellipse cx={svgWidth * 0.72} cy="64" rx="120" ry="38" fill="var(--accent)" opacity="0.05" />
           <path
@@ -238,54 +240,23 @@ export function InteractiveRouteMap({ trip, onOpenJourney }: InteractiveRouteMap
               >
                 <circle cx="0" cy="-6" r="22" fill="transparent" />
 
-                {/* Teal Finish Flag */}
+                {/* 2.5D/3D Start & Finish Flags aligned at route endpoints */}
+                {node.role === 'Start' && (
+                  <Flag3D variant="start" idPrefix="irm-m3d" x={11} y={0} scale={0.86} />
+                )}
                 {node.role === 'Finish' && (
-                  <g transform="translate(11, -36)">
-                    <line
-                      x1="0"
-                      y1="0"
-                      x2="0"
-                      y2="24"
-                      stroke="#B88228"
-                      strokeWidth="2.1"
-                      strokeLinecap="round"
-                    />
-                    <circle cx="0" cy="-1.5" r="2.5" fill="#F2B738" />
-                    <path
-                      d="M1 0 C7 -2, 13 3, 20 1 L18 11 C11 13, 6 9, 1 11 Z"
-                      fill="#0D9488"
-                      stroke="#FFFFFF"
-                      strokeWidth="0.9"
-                    />
-                  </g>
+                  <Flag3D variant="finish" idPrefix="irm-m3d" x={11} y={0} scale={0.9} />
                 )}
 
-                {(isSelected || isNewlyAdded) && (
-                  <circle cx="0" cy="-10" r="16" fill={pinFill} opacity="0.24" />
-                )}
-
-                <ellipse cx="0" cy="4.5" rx="6" ry="2" fill="rgba(41, 33, 29, 0.18)" />
-                <path
-                  d="M0 -22 C-6.4 -22 -11.5 -16.9 -11.5 -10.5 C-11.5 -2.5 0 4.5 0 4.5 C0 4.5 11.5 -2.5 11.5 -10.5 C11.5 -16.9 6.4 -22 0 -22 Z"
-                  fill={pinFill}
-                  stroke="#FFFFFF"
-                  strokeWidth="1.6"
-                />
-                {node.role === 'Stop' && node.stopNumber ? (
-                  <text
-                    x="0"
-                    y="-7.5"
-                    textAnchor="middle"
-                    fill="#FFFFFF"
-                    fontSize="10"
-                    fontWeight="700"
-                    fontFamily="Inter, sans-serif"
-                  >
-                    {node.stopNumber}
-                  </text>
-                ) : (
-                  <circle cx="0" cy="-10.5" r="3.6" fill="#FFFFFF" />
-                )}
+                <g transform="translate(0, -4.5)">
+                  <Pin3D
+                    role={node.role}
+                    stopNumber={node.stopNumber}
+                    idPrefix="irm-m3d"
+                    isSelected={isSelected}
+                    isHighlighted={isNewlyAdded}
+                  />
+                </g>
 
                 {/* Solid Label Backing */}
                 <g transform={`translate(${-pillWidth / 2}, 9)`}>

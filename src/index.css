@@ -1952,10 +1952,27 @@ button {
   overflow-x: hidden;
   border-radius: 16px;
   background-color: var(--bg-parchment);
+  background-image: linear-gradient(rgba(255, 249, 240, 0.16), rgba(240, 224, 198, 0.22)),
+    url('/scenes/vintage-destination-map.jpg');
+  background-size: cover;
+  background-position: center;
   border: 1px solid var(--border-warm);
   box-shadow: var(--shadow-card);
   display: flex;
   justify-content: center;
+}
+
+.dest-map-dash {
+  animation: destDashFlow 1.4s linear infinite;
+}
+
+@keyframes destDashFlow {
+  from {
+    stroke-dashoffset: 0;
+  }
+  to {
+    stroke-dashoffset: -28;
+  }
 }
 
 .dest-map-canvas {
@@ -3451,7 +3468,8 @@ button {
   .orbit-ring,
   .orbit-counter,
   .orbit-rim,
-  .route-map-dash {
+  .route-map-dash,
+  .dest-map-dash {
     animation: none !important;
   }
 

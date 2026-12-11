@@ -22,6 +22,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
+import { Flag3D, MapMarkers3DDefs, Pin3D } from './MapMarkers3D';
 import {
   buildExternalGoogleMapsUrl,
   buildGoogleMapsEmbedUrl,
@@ -892,6 +893,7 @@ export function JourneyScreen({
               }}
             >
               {/* Subtle map grid */}
+              <MapMarkers3DDefs idPrefix="jrn-m3d" />
               <g stroke="var(--border-warm)" strokeWidth="0.8" opacity="0.45">
                 <line x1="0" y1="55" x2="356" y2="55" />
                 <line x1="0" y1="110" x2="356" y2="110" />
@@ -952,22 +954,10 @@ export function JourneyScreen({
                 );
               })}
 
-              {/* Pins: Start blue, Stops numbered amber, Finish teal with flag */}
+              {/* 3D Pins: Start blue, Stops numbered amber, Finish teal with 3D flags */}
               {resolvedNodes.map((item) => {
                 const pt = offlineProjected[item.node.targetKey];
                 if (!pt) return null;
-                const fill =
-                  item.node.role === 'Start'
-                    ? '#2563EB'
-                    : item.node.role === 'Finish'
-                      ? '#0D9488'
-                      : '#D97706';
-                const badge =
-                  item.node.role === 'Start'
-                    ? 'S'
-                    : item.node.role === 'Finish'
-                      ? 'F'
-                      : String(item.node.stopNumber ?? '');
 
                 return (
                   <g
@@ -982,27 +972,25 @@ export function JourneyScreen({
                       setSelectedPinKey(item.node.targetKey);
                     }}
                   >
-                    <circle cx="0" cy="0" r="18" fill="transparent" />
-                    {item.node.role === 'Finish' && (
-                      <g transform="translate(8, -24)">
-                        <line x1="0" y1="0" x2="0" y2="18" stroke="var(--ink)" strokeWidth="1.6" />
-                        <path d="M1 0 L13 2.5 L11 9 L1 7 Z" fill="#0D9488" />
-                      </g>
+                    <circle cx="0" cy="-6" r="20" fill="transparent" />
+                    {item.node.role === 'Start' && (
+                      <Flag3D variant="start" idPrefix="jrn-m3d" x={10} y={0} scale={0.78} />
                     )}
-                    <circle cx="0" cy="0" r="11" fill={fill} stroke="#FFFFFF" strokeWidth="2" />
+                    {item.node.role === 'Finish' && (
+                      <Flag3D variant="finish" idPrefix="jrn-m3d" x={10} y={0} scale={0.82} />
+                    )}
+                    <g transform="translate(0, -4.5)">
+                      <Pin3D
+                        role={item.node.role}
+                        stopNumber={item.node.stopNumber}
+                        idPrefix="jrn-m3d"
+                        isSelected={selectedPinKey === item.node.targetKey}
+                        scale={0.92}
+                      />
+                    </g>
                     <text
                       x="0"
-                      y="4"
-                      textAnchor="middle"
-                      fill="#FFFFFF"
-                      fontSize="10.5"
-                      fontWeight="700"
-                    >
-                      {badge}
-                    </text>
-                    <text
-                      x="0"
-                      y="22"
+                      y="17"
                       textAnchor="middle"
                       fill="var(--ink)"
                       fontSize="10.5"
