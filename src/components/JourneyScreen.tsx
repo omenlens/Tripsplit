@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent, type PointerEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent, type PointerEvent, type TouchEvent, type WheelEvent } from 'react';
 import {
   AlertTriangle,
   ArrowDown,
@@ -176,6 +176,7 @@ export function JourneyScreen({
     origX: 0,
     origY: 0,
   });
+  const pinchRef = useRef<{ startDist: number; startZoom: number } | null>(null);
 
   // Live Google Maps refs
   const mapContainerRef = useRef<HTMLDivElement>(null);
@@ -669,6 +670,40 @@ export function JourneyScreen({
     dragRef.current.active = false;
   }
 
+  function handleWheel(e: WheelEvent<HTMLDivElement>) {
+    e.preventDefault();
+    const delta = e.deltaY < 0 ? 0.14 : -0.14;
+    setZoom((z) => Math.max(0.6, Math.min(3, Number((z + delta).toFixed(2)))));
+  }
+
+  function handleTouchStart(e: TouchEvent<HTMLDivElement>) {
+    if (e.touches.length === 2) {
+      dragRef.current.active = false;
+      const dist = Math.hypot(
+        e.touches[0].clientX - e.touches[1].clientX,
+        e.touches[0].clientY - e.touches[1].clientY
+      );
+      pinchRef.current = { startDist: dist, startZoom: zoom };
+    }
+  }
+
+  function handleTouchMove(e: TouchEvent<HTMLDivElement>) {
+    if (e.touches.length === 2 && pinchRef.current) {
+      const dist = Math.hypot(
+        e.touches[0].clientX - e.touches[1].clientX,
+        e.touches[0].clientY - e.touches[1].clientY
+      );
+      if (pinchRef.current.startDist > 0) {
+        const next = (pinchRef.current.startZoom * dist) / pinchRef.current.startDist;
+        setZoom(Math.max(0.6, Math.min(3, Number(next.toFixed(2)))));
+      }
+    }
+  }
+
+  function handleTouchEnd() {
+    pinchRef.current = null;
+  }
+
   return (
     <section
       className={`screen-panel journey-screen ${isExiting ? 'screen-panel--exit' : 'screen-panel--enter'}`}
@@ -802,11 +837,16 @@ export function JourneyScreen({
               ) : (
           <div
             className="journey-offline-map"
+            style={{ touchAction: 'none' }}
             onPointerDown={handlePointerDown}
             onPointerMove={handlePointerMove}
             onPointerUp={handlePointerUp}
             onPointerLeave={handlePointerUp}
-            aria-label="Interactive journey map, drag to pan"
+            onWheel={handleWheel}
+            onTouchStart={handleTouchStart}
+            onTouchMove={handleTouchMove}
+            onTouchEnd={handleTouchEnd}
+            aria-label="Interactive journey map, drag to pan, pinch or scroll to zoom"
           >
             <svg
               width="356"
@@ -943,52 +983,52 @@ export function JourneyScreen({
               </svg>
             </div>
               )}
+              {(!showGoogleMap || sdkReady) && (
+                <div className="journey-map-controls">
+                  <div style={{ display: 'flex', gap: '6px' }}>
+                    <button
+                      type="button"
+                      className="journey-ctrl-btn"
+                      onClick={() => {
+                        if (sdkReady && googleMapRef.current) {
+                          googleMapRef.current.setZoom((googleMapRef.current.getZoom() ?? 6) + 1);
+                        } else {
+                          setZoom((z) => Math.min(3, Number((z + 0.25).toFixed(2))));
+                        }
+                      }}
+                      aria-label="Zoom in"
+                    >
+                      <Plus size={15} />
+                    </button>
+                    <button
+                      type="button"
+                      className="journey-ctrl-btn"
+                      onClick={() => {
+                        if (sdkReady && googleMapRef.current) {
+                          googleMapRef.current.setZoom(Math.max(2, (googleMapRef.current.getZoom() ?? 6) - 1));
+                        } else {
+                          setZoom((z) => Math.max(0.6, Number((z - 0.25).toFixed(2))));
+                        }
+                      }}
+                      aria-label="Zoom out"
+                    >
+                      <Minus size={15} />
+                    </button>
+                  </div>
+
+                  <button
+                    type="button"
+                    className="journey-fit-btn"
+                    onClick={fitFullRoute}
+                  >
+                    <LocateFixed size={14} />
+                    <span>Fit full route</span>
+                  </button>
+                </div>
+              )}
             </>
           );
         })()}
-
-        {/* Map Controls: Zoom + / - and Fit full route */}
-        <div className="journey-map-controls">
-          <div style={{ display: 'flex', gap: '6px' }}>
-            <button
-              type="button"
-              className="journey-ctrl-btn"
-              onClick={() => {
-                if (sdkReady && googleMapRef.current) {
-                  googleMapRef.current.setZoom((googleMapRef.current.getZoom() ?? 6) + 1);
-                } else {
-                  setZoom((z) => Math.min(2.4, Number((z + 0.25).toFixed(2))));
-                }
-              }}
-              aria-label="Zoom in"
-            >
-              <Plus size={15} />
-            </button>
-            <button
-              type="button"
-              className="journey-ctrl-btn"
-              onClick={() => {
-                if (sdkReady && googleMapRef.current) {
-                  googleMapRef.current.setZoom(Math.max(2, (googleMapRef.current.getZoom() ?? 6) - 1));
-                } else {
-                  setZoom((z) => Math.max(0.75, Number((z - 0.25).toFixed(2))));
-                }
-              }}
-              aria-label="Zoom out"
-            >
-              <Minus size={15} />
-            </button>
-          </div>
-
-          <button
-            type="button"
-            className="journey-fit-btn"
-            onClick={fitFullRoute}
-          >
-            <LocateFixed size={14} />
-            <span>Fit full route</span>
-          </button>
-        </div>
 
         {selectedResolved && (
           <div className="stop-detail-bar">
