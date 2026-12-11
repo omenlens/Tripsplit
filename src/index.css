@@ -351,13 +351,13 @@ button {
   width: 44px;
   height: 44px;
   border-radius: 999px;
-  background-color: var(--bg-card);
-  border: 1px solid var(--border-warm);
+  background: linear-gradient(155deg, var(--bg-card) 0%, var(--bg-parchment) 100%);
+  border: 1.5px solid color-mix(in srgb, var(--ink) 28%, var(--border-warm));
   color: var(--ink);
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  box-shadow: var(--shadow-card);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.72), 0 5px 14px rgba(0, 0, 0, 0.14);
   transition: transform 140ms var(--ease-out), background-color 140ms var(--ease-out);
   pointer-events: auto;
 }
@@ -418,12 +418,13 @@ button {
   width: 36px;
   height: 36px;
   border-radius: 999px;
-  background-color: var(--bg-card);
-  border: 1px solid var(--border-warm);
+  background: linear-gradient(155deg, var(--bg-card) 0%, var(--bg-parchment) 100%);
+  border: 1.5px solid color-mix(in srgb, var(--ink) 28%, var(--border-warm));
   color: var(--ink);
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.72), 0 3px 10px rgba(0, 0, 0, 0.12);
   transition: transform 140ms var(--ease-out), background-color 150ms var(--ease-out);
 }
 
@@ -435,9 +436,14 @@ button {
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  font-size: 14px;
+  padding: 4px 10px 4px 8px;
+  border-radius: 999px;
+  background: linear-gradient(155deg, var(--bg-card) 0%, var(--bg-parchment) 100%);
+  border: 1.5px solid color-mix(in srgb, var(--ink) 24%, var(--border-warm));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.7), 0 3px 10px rgba(0, 0, 0, 0.1);
+  font-size: 13.5px;
   line-height: 20px;
-  font-weight: 500;
+  font-weight: 600;
   color: var(--ink);
 }
 
@@ -505,11 +511,11 @@ button {
 /* Trip Card */
 .trip-card {
   position: relative;
-  background-color: var(--bg-card);
+  background: linear-gradient(165deg, var(--bg-card) 0%, color-mix(in srgb, var(--bg-parchment) 75%, var(--bg-card)) 100%);
   border-radius: 16px;
   padding: 10px;
-  border: 1px solid var(--border-warm);
-  box-shadow: var(--shadow-card);
+  border: 1.5px solid color-mix(in srgb, var(--ink) 26%, var(--border-warm));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.72), 0 6px 18px rgba(0, 0, 0, 0.14);
   display: flex;
   flex-direction: column;
   text-align: left;
@@ -797,10 +803,11 @@ button {
   gap: 6px;
   padding: 8px 14px 8px 10px;
   border-radius: 999px;
-  background-color: var(--bg-card);
-  border: 1px solid var(--border-warm);
+  background: linear-gradient(155deg, var(--bg-card) 0%, var(--bg-parchment) 100%);
+  border: 1.5px solid color-mix(in srgb, var(--ink) 28%, var(--border-warm));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.72), 0 3px 10px rgba(0, 0, 0, 0.12);
   font-size: 14px;
-  font-weight: 500;
+  font-weight: 600;
   color: var(--ink);
   transition: transform 140ms var(--ease-out), background-color 140ms var(--ease-out);
 }
@@ -1067,9 +1074,9 @@ button {
   margin: 0 12px;
   padding: 6px 6px 0;
   border-radius: 18px;
-  background-color: var(--bg-card);
-  border: 1.5px solid var(--border-warm);
-  box-shadow: var(--shadow-card);
+  background: linear-gradient(165deg, var(--bg-card) 0%, var(--bg-parchment) 100%);
+  border: 1.8px solid color-mix(in srgb, var(--ink) 30%, var(--border-warm));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.75), 0 8px 22px rgba(0, 0, 0, 0.16);
 }
 
 .route-map-scroller {
@@ -1240,13 +1247,19 @@ button {
   width: 100%;
   height: 100%;
   border-radius: 999px;
-  background-color: var(--bg-card);
+  background: linear-gradient(
+    155deg,
+    color-mix(in srgb, var(--bg-card) 86%, var(--accent) 14%) 0%,
+    color-mix(in srgb, var(--bg-parchment) 84%, var(--accent) 16%) 100%
+  );
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: 3px;
-  box-shadow: var(--shadow-card);
+  box-shadow: inset 0 2px 3px rgba(255, 255, 255, 0.78),
+    inset 0 -2px 5px rgba(0, 0, 0, 0.1),
+    0 7px 18px rgba(0, 0, 0, 0.18);
   transition: transform 180ms var(--ease-out);
 }
 
@@ -1259,13 +1272,14 @@ button {
   inset: 0;
   border-radius: 999px;
   border: 2.5px solid var(--accent);
+  box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--ink) 28%, transparent);
   pointer-events: none;
 }
 
 .orbit-btn-label {
   font-size: 13px;
   line-height: 15px;
-  font-weight: 600;
+  font-weight: 700;
   color: var(--ink);
   margin-top: 2px;
 }
@@ -1279,13 +1293,19 @@ button {
   width: 108px;
   height: 108px;
   border-radius: 999px;
-  background-color: var(--bulletin-bg);
+  background: linear-gradient(
+    155deg,
+    color-mix(in srgb, var(--bulletin-bg) 82%, #ffffff 18%) 0%,
+    color-mix(in srgb, var(--bulletin-bg) 86%, var(--route) 14%) 100%
+  );
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: 4px;
-  box-shadow: var(--shadow-card);
+  box-shadow: inset 0 2px 3px rgba(255, 255, 255, 0.78),
+    inset 0 -2px 6px rgba(0, 0, 0, 0.12),
+    0 8px 22px rgba(0, 0, 0, 0.2);
   z-index: 5;
   pointer-events: auto;
   transition: transform 180ms var(--ease-out);
@@ -3292,9 +3312,10 @@ button {
   width: 34px;
   height: 34px;
   border-radius: 9px;
-  border: 1px solid var(--border-warm);
-  background-color: var(--bg-page);
+  border: 1.5px solid color-mix(in srgb, var(--ink) 28%, var(--border-warm));
+  background: linear-gradient(155deg, var(--bg-card) 0%, var(--bg-parchment) 100%);
   color: var(--ink);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.7), 0 2px 8px rgba(0, 0, 0, 0.1);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -3307,8 +3328,9 @@ button {
   gap: 6px;
   padding: 5px 11px;
   border-radius: 9px;
-  border: 1px solid var(--border-warm);
-  background-color: var(--bg-page);
+  border: 1.5px solid color-mix(in srgb, var(--ink) 28%, var(--border-warm));
+  background: linear-gradient(155deg, var(--bg-card) 0%, var(--bg-parchment) 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.7), 0 2px 8px rgba(0, 0, 0, 0.1);
   color: var(--ink);
   font-size: 12.5px;
   font-weight: 600;
