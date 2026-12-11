@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 're
 import { ArrowLeft, Check, X } from 'lucide-react';
 import { tripRepository } from '../services/tripRepository';
 import type { Trip } from '../types/trip';
-import { CompassHalo3D, Flag3D, MapMarkers3DDefs, Pin3D } from './MapMarkers3D';
+import { CompassHalo3D, Flag3D, MapMarkers3DDefs, Pin3D, TransportBadge3D } from './MapMarkers3D';
 
 interface VerticalNode {
   id: string;
@@ -198,9 +198,12 @@ export function DestinationMapScreen({
             {/* Tappable animated dotted path segments between adjacent stops */}
             {nodes.slice(0, -1).map((fromNode, idx) => {
               const toNode = nodes[idx + 1];
+              const midX = (fromNode.x + toNode.x) / 2;
               const midY = (fromNode.y + toNode.y) / 2;
               const segD = `M ${fromNode.x} ${fromNode.y} C ${fromNode.x} ${midY}, ${toNode.x} ${midY}, ${toNode.x} ${toNode.y}`;
               const isSelected = selectedSegment === idx;
+              const segMode =
+                idx < (trip.stops?.length ?? 0) ? trip.stops?.[idx]?.mode : trip.endMode;
 
               return (
                 <g
@@ -301,6 +304,15 @@ export function DestinationMapScreen({
                     strokeWidth="36"
                     fill="none"
                   />
+                  {segMode && (
+                    <TransportBadge3D
+                      mode={segMode}
+                      x={midX}
+                      y={midY}
+                      idPrefix="dest-m3d"
+                      scale={0.95}
+                    />
+                  )}
                 </g>
               );
             })}

@@ -253,6 +253,7 @@ export function TripMainScreen({
       <InteractiveRouteMap
         trip={trip}
         onOpenJourney={() => onOpenSubRoute('journey')}
+        onOpenSpending={() => onOpenSubRoute('spending')}
       />
 
       {/* Six-Button Orbit */}

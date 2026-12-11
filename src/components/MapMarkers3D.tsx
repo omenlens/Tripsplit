@@ -1,4 +1,6 @@
 import { useId } from 'react';
+import { Bike, Bus, Car, Footprints, Plane, TrainFront } from 'lucide-react';
+import type { TravelLegMode } from '../types/trip';
 
 interface MapMarkers3DDefsProps {
   idPrefix?: string;
@@ -73,6 +75,13 @@ export function MapMarkers3DDefs({ idPrefix = 'm3d' }: MapMarkers3DDefsProps) {
         <stop offset="45%" stopColor="#F5B841" />
         <stop offset="100%" stopColor="#D97706" />
       </linearGradient>
+
+      {/* 3D Transport Medallion Gradient */}
+      <radialGradient id={`${idPrefix}-transport-bg`} cx="32%" cy="28%" r="72%">
+        <stop offset="0%" stopColor="#FFFBEB" />
+        <stop offset="55%" stopColor="#FDE68A" />
+        <stop offset="100%" stopColor="#D97706" />
+      </radialGradient>
     </defs>
   );
 }
@@ -108,6 +117,73 @@ export function CompassHalo3D({
         stroke="rgba(146, 64, 14, 0.55)"
         strokeWidth="0.7"
       />
+    </g>
+  );
+}
+
+/**
+ * 3D animated transport medallion placed at the midpoint of a route leg.
+ * Only rendered when a TravelLegMode is explicitly set on the leg.
+ */
+export function TransportBadge3D({
+  mode,
+  x,
+  y,
+  idPrefix = 'm3d',
+  scale = 1,
+}: {
+  mode: TravelLegMode;
+  x: number;
+  y: number;
+  idPrefix?: string;
+  scale?: number;
+}) {
+  const iconProps = {
+    x: -7.5,
+    y: -7.5,
+    width: 15,
+    height: 15,
+    stroke: '#291C0E',
+    strokeWidth: 2.2,
+  };
+
+  return (
+    <g transform={`translate(${x}, ${y}) scale(${scale})`} pointerEvents="none">
+      <g className="transport-badge-3d">
+        <ellipse cx="0" cy="13" rx="9" ry="3" fill="rgba(24, 14, 6, 0.34)" />
+        <g filter={`url(#${idPrefix}-shadow)`}>
+          <circle
+            cx="0"
+            cy="0"
+            r="13.5"
+            fill={`url(#${idPrefix}-transport-bg)`}
+            stroke="#FFFFFF"
+            strokeWidth="1.6"
+          />
+          <circle
+            cx="0"
+            cy="0"
+            r="12"
+            fill="none"
+            stroke="rgba(146, 64, 14, 0.32)"
+            strokeWidth="0.8"
+          />
+          <ellipse
+            cx="-4"
+            cy="-5.5"
+            rx="4.2"
+            ry="2.2"
+            transform="rotate(-25 -4 -5.5)"
+            fill="rgba(255, 255, 255, 0.55)"
+          />
+        </g>
+        {mode === 'car' && <Car {...iconProps} />}
+        {mode === 'bus' && <Bus {...iconProps} />}
+        {mode === 'train' && <TrainFront {...iconProps} />}
+        {mode === 'plane' && <Plane {...iconProps} />}
+        {mode === 'two-wheeler' && <Bike {...iconProps} />}
+        {mode === 'walking' && <Footprints {...iconProps} />}
+      </g>
     </g>
   );
 }

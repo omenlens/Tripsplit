@@ -1094,6 +1094,13 @@ button {
   scrollbar-width: none;
 }
 
+.route-map-footer-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 4px;
+}
+
 .route-map-footer {
   width: 100%;
   display: flex;
@@ -1110,6 +1117,101 @@ button {
 
 .route-map-footer:hover {
   color: var(--route);
+}
+
+.route-map-expense-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1.5px solid color-mix(in srgb, var(--ink) 25%, var(--border-warm));
+  background: var(--bg-parchment);
+  color: var(--ink-muted);
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+
+.route-map-expense-toggle--on {
+  background: color-mix(in srgb, var(--accent) 14%, var(--bg-card));
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.stop-detail-bar--rich {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  padding: 10px 12px;
+}
+
+.map-expense-flashcard {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: linear-gradient(155deg, var(--bg-parchment) 0%, color-mix(in srgb, var(--bg-card) 86%, var(--accent) 14%) 100%);
+  border: 1.5px solid color-mix(in srgb, var(--ink) 22%, var(--border-warm));
+}
+
+.map-expense-stat {
+  flex: 1;
+  min-width: 110px;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.map-expense-label {
+  font-size: 10.5px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--ink-muted);
+}
+
+.map-expense-value {
+  font-size: 14px;
+  font-weight: 800;
+  color: var(--ink);
+}
+
+.map-expense-sub {
+  font-size: 10.5px;
+  color: var(--ink-muted);
+}
+
+.map-expense-open-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 10px;
+  border-radius: 999px;
+  background-color: var(--accent);
+  color: var(--accent-contrast);
+  font-size: 11.5px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.transport-badge-3d {
+  animation: transportFloat3d 2.4s ease-in-out infinite;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+@keyframes transportFloat3d {
+  0%, 100% {
+    transform: translateY(0px) scale(1);
+  }
+  50% {
+    transform: translateY(-2.5px) scale(1.06);
+  }
 }
 
 .route-map-scroller::-webkit-scrollbar {

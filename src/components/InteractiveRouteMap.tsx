@@ -9,10 +9,13 @@ import {
   MapPin,
   Plane,
   TrainFront,
+  Wallet,
   X,
 } from 'lucide-react';
+import { tripRepository } from '../services/tripRepository';
 import type { TravelLegMode, Trip } from '../types/trip';
-import { CompassHalo3D, Flag3D, MapMarkers3DDefs, Pin3D } from './MapMarkers3D';
+import { formatMinorCurrency } from '../utils/currency';
+import { CompassHalo3D, Flag3D, MapMarkers3DDefs, Pin3D, TransportBadge3D } from './MapMarkers3D';
 
 interface MapNode {
   id: string;
@@ -46,9 +49,12 @@ function LegModeIcon({ mode }: { mode?: TravelLegMode }) {
 interface InteractiveRouteMapProps {
   trip: Trip;
   onOpenJourney?: () => void;
+  onOpenSpending?: () => void;
 }
 
-export function InteractiveRouteMap({ trip, onOpenJourney }: InteractiveRouteMapProps) {
+const EXPENSE_FLASHCARD_PREF_KEY = 'tripsplit_map_expense_flashcard';
+
+export function InteractiveRouteMap({ trip, onOpenJourney, onOpenSpending }: InteractiveRouteMapProps) {
   const scrollerRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<{ active: boolean; startX: number; scrollLeft: number; moved: boolean }>({
     active: false,
@@ -58,7 +64,27 @@ export function InteractiveRouteMap({ trip, onOpenJourney }: InteractiveRouteMap
   });
 
   const [selectedNode, setSelectedNode] = useState<MapNode | null>(null);
+  const [showExpenseFlashcard, setShowExpenseFlashcard] = useState<boolean>(() => {
+    try {
+      const saved = window.localStorage.getItem(EXPENSE_FLASHCARD_PREF_KEY);
+      return saved !== 'false';
+    } catch {
+      return true;
+    }
+  });
   const prevStopIdsRef = useRef<string[]>((trip.stops ?? []).map((s) => s.id));
+
+  function toggleExpenseFlashcard() {
+    setShowExpenseFlashcard((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem(EXPENSE_FLASHCARD_PREF_KEY, String(next));
+      } catch {
+        // ignore storage restrictions
+      }
+      return next;
+    });
+  }
   const [newlyAddedId, setNewlyAddedId] = useState<string | null>(null);
   const [routeConnected, setRouteConnected] = useState(false);
 
@@ -115,11 +141,17 @@ export function InteractiveRouteMap({ trip, onOpenJourney }: InteractiveRouteMap
   }));
 
   let pathD = `M ${nodes[0].x} ${nodes[0].y}`;
+  const legMidpoints: Array<{ x: number; y: number; mode: TravelLegMode }> = [];
   for (let i = 0; i < nodes.length - 1; i++) {
     const a = nodes[i];
     const b = nodes[i + 1];
     const midX = (a.x + b.x) / 2;
+    const midY = (a.y + b.y) / 2;
     pathD += ` C ${midX} ${a.y}, ${midX} ${b.y}, ${b.x} ${b.y}`;
+    const legMode = i < (trip.stops?.length ?? 0) ? trip.stops?.[i]?.mode : trip.endMode;
+    if (legMode) {
+      legMidpoints.push({ x: midX, y: midY, mode: legMode });
+    }
   }
 
   function handlePointerDown(e: PointerEvent<HTMLDivElement>) {
@@ -263,6 +295,18 @@ export function InteractiveRouteMap({ trip, onOpenJourney }: InteractiveRouteMap
             </>
           )}
 
+          {/* 3D Animated Transport Badges along legs that have a travel mode */}
+          {legMidpoints.map((leg, idx) => (
+            <TransportBadge3D
+              key={`leg-mode-${idx}-${leg.mode}`}
+              mode={leg.mode}
+              x={leg.x}
+              y={leg.y}
+              idPrefix="irm-m3d"
+              scale={0.88}
+            />
+          ))}
+
           {/* Unified Pins: Blue Start, Numbered Amber Stops, Teal Finish with Flag */}
           {nodes.map((node) => {
             const isSelected = selectedNode?.id === node.id;
@@ -348,66 +392,133 @@ export function InteractiveRouteMap({ trip, onOpenJourney }: InteractiveRouteMap
         </svg>
       </div>
 
-      {onOpenJourney && (
-        <button
-          type="button"
-          className="route-map-footer"
-          onClick={onOpenJourney}
-          aria-label="Open Journey"
-        >
-          <span>Open Journey</span>
-          <ArrowRight size={16} />
-        </button>
-      )}
-
-      {selectedNode && (
-        <div className="stop-detail-bar" role="status">
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
-            {selectedNode.role === 'Finish' ? (
-              <Flag size={15} color="#0D9488" />
-            ) : (
-              <MapPin
-                size={15}
-                color={selectedNode.role === 'Start' ? '#2563EB' : '#D97706'}
-              />
-            )}
-            <span style={{ fontWeight: 600 }}>{selectedNode.name}</span>
-            <span style={{ color: 'var(--ink-muted)' }}>· {selectedNode.role}</span>
-            {selectedNode.mode && (
-              <span
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '4px',
-                  color: 'var(--route)',
-                }}
-              >
-                <LegModeIcon mode={selectedNode.mode} />
-              </span>
-            )}
-            {selectedNode.note && (
-              <span
-                style={{
-                  color: 'var(--ink-muted)',
-                  overflow: 'hidden',
-                  textOverflow: 'ellipsis',
-                  whiteSpace: 'nowrap',
-                }}
-              >
-                — {selectedNode.note}
-              </span>
-            )}
-          </div>
+      <div className="route-map-footer-row">
+        {onOpenJourney && (
           <button
             type="button"
-            aria-label="Close stop details"
-            onClick={() => setSelectedNode(null)}
-            style={{ padding: '4px', color: 'var(--ink-muted)' }}
+            className="route-map-footer"
+            onClick={onOpenJourney}
+            aria-label="Open Journey"
+            style={{ flex: 1 }}
           >
-            <X size={15} />
+            <span>Open Journey</span>
+            <ArrowRight size={16} />
           </button>
-        </div>
-      )}
+        )}
+        <button
+          type="button"
+          className={`route-map-expense-toggle ${showExpenseFlashcard ? 'route-map-expense-toggle--on' : ''}`}
+          onClick={toggleExpenseFlashcard}
+          aria-pressed={showExpenseFlashcard}
+          title="Show or hide destination spending flashcard when clicking a pin"
+        >
+          <Wallet size={13} />
+          <span>Expenses: {showExpenseFlashcard ? 'On' : 'Off'}</span>
+        </button>
+      </div>
+
+      {selectedNode && (() => {
+        const viewerId = tripRepository.getCurrentViewerId();
+        const groupExpenses = tripRepository.getGroupExpenses(trip.id);
+        const personalExpenses = tripRepository.getPersonalExpenses(trip.id, viewerId);
+        const targetLower = selectedNode.name.trim().toLowerCase();
+
+        const matchesNode = (e: { stopName?: string; title: string; note?: string }) => {
+          if (!targetLower) return false;
+          if (e.stopName && e.stopName.trim().toLowerCase() === targetLower) return true;
+          return (
+            e.title.toLowerCase().includes(targetLower) ||
+            (e.note ? e.note.toLowerCase().includes(targetLower) : false)
+          );
+        };
+
+        const placeGroupMinor = groupExpenses
+          .filter(matchesNode)
+          .reduce((sum, e) => sum + e.amountMinor, 0);
+        const placePersonalMinor = personalExpenses
+          .filter(matchesNode)
+          .reduce((sum, e) => sum + e.amountMinor, 0);
+        const totalGroupMinor = groupExpenses.reduce((sum, e) => sum + e.amountMinor, 0);
+        const totalPersonalMinor = personalExpenses.reduce((sum, e) => sum + e.amountMinor, 0);
+
+        return (
+          <div className="stop-detail-bar stop-detail-bar--rich" role="status">
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
+                {selectedNode.role === 'Finish' ? (
+                  <Flag size={15} color="#0D9488" />
+                ) : (
+                  <MapPin
+                    size={15}
+                    color={selectedNode.role === 'Start' ? '#2563EB' : '#D97706'}
+                  />
+                )}
+                <span style={{ fontWeight: 700 }}>{selectedNode.name}</span>
+                <span style={{ color: 'var(--ink-muted)' }}>· {selectedNode.role}</span>
+                {selectedNode.mode && (
+                  <span
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '4px',
+                      color: 'var(--route)',
+                    }}
+                  >
+                    <LegModeIcon mode={selectedNode.mode} />
+                  </span>
+                )}
+              </div>
+              <button
+                type="button"
+                aria-label="Close stop details"
+                onClick={() => setSelectedNode(null)}
+                style={{ padding: '4px', color: 'var(--ink-muted)' }}
+              >
+                <X size={15} />
+              </button>
+            </div>
+
+            {selectedNode.note && (
+              <div style={{ fontSize: '12px', color: 'var(--ink-muted)' }}>
+                {selectedNode.note}
+              </div>
+            )}
+
+            {showExpenseFlashcard && (
+              <div className="map-expense-flashcard">
+                <div className="map-expense-stat">
+                  <span className="map-expense-label">Group spent here</span>
+                  <strong className="map-expense-value">
+                    {formatMinorCurrency(placeGroupMinor, trip.baseCurrency)}
+                  </strong>
+                  <span className="map-expense-sub">
+                    Trip total: {formatMinorCurrency(totalGroupMinor, trip.baseCurrency)}
+                  </span>
+                </div>
+                <div className="map-expense-stat">
+                  <span className="map-expense-label">Your individual</span>
+                  <strong className="map-expense-value">
+                    {formatMinorCurrency(placePersonalMinor, trip.baseCurrency)}
+                  </strong>
+                  <span className="map-expense-sub">
+                    Trip total: {formatMinorCurrency(totalPersonalMinor, trip.baseCurrency)}
+                  </span>
+                </div>
+                {onOpenSpending && (
+                  <button
+                    type="button"
+                    className="map-expense-open-btn"
+                    onClick={onOpenSpending}
+                  >
+                    <Wallet size={13} />
+                    <span>Spending</span>
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        );
+      })()}
     </div>
   );
 }
