@@ -252,12 +252,24 @@ button {
 
 .scenery-video {
   position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
+  inset: -2%;
+  width: 104%;
+  height: 104%;
   object-fit: cover;
-  opacity: 0.72;
+  opacity: 0;
   filter: var(--scenery-filter);
+  transition: opacity 1200ms ease-in-out;
+  will-change: opacity, transform;
+}
+
+.scenery-video--active {
+  opacity: 0.86;
+  animation: kenBurnsDrift 16s ease-in-out infinite alternate;
+}
+
+.scenery-video--inactive {
+  opacity: 0;
+  pointer-events: none;
 }
 
 .scenery-layer::after {
