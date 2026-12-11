@@ -316,7 +316,18 @@ export const tripRepository = {
   getTheme(): ThemeMode {
     try {
       const stored = window.localStorage.getItem(STORAGE_KEYS.theme);
-      return stored === 'dark' ? 'dark' : 'light';
+      if (
+        stored === 'light' ||
+        stored === 'espresso' ||
+        stored === 'crimson' ||
+        stored === 'nordic' ||
+        stored === 'cinnamon' ||
+        stored === 'amethyst' ||
+        stored === 'emerald'
+      ) {
+        return stored;
+      }
+      return 'light';
     } catch {
       return 'light';
     }

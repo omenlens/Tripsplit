@@ -264,10 +264,6 @@ export function AppContent({
     return () => window.removeEventListener('popstate', onPopState);
   }, []);
 
-  function toggleTheme() {
-    setTheme((t) => (t === 'light' ? 'dark' : 'light'));
-  }
-
   function toggleSound() {
     setSoundEnabled((prev) => {
       const next = !prev;
@@ -407,7 +403,7 @@ export function AppContent({
         {!isMainTripRoute && (
           <AppHeader
             theme={theme}
-            onToggleTheme={toggleTheme}
+            onSelectTheme={setTheme}
             soundEnabled={soundEnabled}
             onToggleSound={toggleSound}
             username={onlineUsername ?? undefined}
@@ -557,7 +553,7 @@ export function AppContent({
             theme={theme}
             soundEnabled={soundEnabled}
             isExiting={isExiting}
-            onToggleTheme={toggleTheme}
+            onSelectTheme={setTheme}
             onToggleSound={toggleSound}
             onBack={() => navigateBackWithTransition('/', { view: 'my-trips' })}
             onRejoinTrip={

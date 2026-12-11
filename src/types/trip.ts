@@ -1,4 +1,11 @@
-export type ThemeMode = 'light' | 'dark';
+export type ThemeMode =
+  | 'light'
+  | 'espresso'
+  | 'crimson'
+  | 'nordic'
+  | 'cinnamon'
+  | 'amethyst'
+  | 'emerald';
 
 export type TravelLegMode = 'car' | 'bus' | 'train' | 'plane' | 'two-wheeler' | 'walking';
 

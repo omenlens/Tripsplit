@@ -1,10 +1,11 @@
-import { LogOut, Moon, Sun, Volume2, VolumeX } from 'lucide-react';
+import { LogOut, Volume2, VolumeX } from 'lucide-react';
 import { CURRENT_USER } from '../data/mockTrips';
 import type { ThemeMode } from '../types/trip';
+import { ThemePickerButton } from './ThemePickerButton';
 
 interface AppHeaderProps {
   theme: ThemeMode;
-  onToggleTheme: () => void;
+  onSelectTheme: (theme: ThemeMode) => void;
   soundEnabled?: boolean;
   onToggleSound?: () => void;
   username?: string;
@@ -13,7 +14,7 @@ interface AppHeaderProps {
 
 export function AppHeader({
   theme,
-  onToggleTheme,
+  onSelectTheme,
   soundEnabled = true,
   onToggleSound,
   username,
@@ -67,15 +68,7 @@ export function AppHeader({
           </button>
         )}
 
-        <button
-          type="button"
-          className="theme-toggle-btn"
-          onClick={onToggleTheme}
-          aria-label={theme === 'dark' ? 'Switch to Light theme' : 'Switch to Dark theme'}
-          title={theme === 'dark' ? 'Light mode' : 'Dark mode'}
-        >
-          {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
-        </button>
+        <ThemePickerButton theme={theme} onSelectTheme={onSelectTheme} />
 
         <div className="user-pill" aria-label={`Signed in as @${displayUsername}`}>
           <span className="user-avatar" aria-hidden="true">

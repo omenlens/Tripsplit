@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, Check, Copy, Link2, MapPin, Megaphone, Moon, Plus, Sun, Volume2, VolumeX, Wallet } from 'lucide-react';
+import { ArrowLeft, Check, Copy, Link2, MapPin, Megaphone, Plus, Volume2, VolumeX, Wallet } from 'lucide-react';
 import { tripRepository } from '../services/tripRepository';
 import type { ThemeMode, Trip } from '../types/trip';
 import { formatJoinedDateTime } from '../utils/dateTime';
 import { InteractiveRouteMap } from './InteractiveRouteMap';
 import { MiniNotepadIcon } from './OrbitIcons';
 import { OrbitWheel, type TripFeatureKey } from './OrbitWheel';
+import { ThemePickerButton } from './ThemePickerButton';
 
 export type TripSubRouteKey = TripFeatureKey | 'notepad' | 'notice' | 'destination';
 
@@ -16,7 +17,7 @@ interface TripMainScreenProps {
   theme: ThemeMode;
   soundEnabled?: boolean;
   isExiting: boolean;
-  onToggleTheme: () => void;
+  onSelectTheme: (theme: ThemeMode) => void;
   onToggleSound?: () => void;
   onBack: () => void;
   onOpenSubRoute: (subRoute: TripSubRouteKey) => void;
@@ -32,7 +33,7 @@ export function TripMainScreen({
   theme,
   soundEnabled = true,
   isExiting,
-  onToggleTheme,
+  onSelectTheme,
   onToggleSound,
   onBack,
   onOpenSubRoute,
@@ -145,15 +146,7 @@ export function TripMainScreen({
               {soundEnabled ? <Volume2 size={16} /> : <VolumeX size={16} />}
             </button>
           )}
-          <button
-            type="button"
-            className="theme-toggle-btn"
-            onClick={onToggleTheme}
-            aria-label={theme === 'dark' ? 'Switch to Light theme' : 'Switch to Dark theme'}
-            title={theme === 'dark' ? 'Light mode' : 'Dark mode'}
-          >
-            {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
-          </button>
+          <ThemePickerButton theme={theme} onSelectTheme={onSelectTheme} />
           <span className="user-pill">@{currentUsername}</span>
         </div>
       </header>
