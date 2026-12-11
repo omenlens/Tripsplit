@@ -260,15 +260,23 @@ export async function fetchOnlineSnapshot(
       trip_id: string;
       text: string;
       completed: boolean;
+      created_by?: string;
+      scope?: 'group' | 'personal';
+      owner_id?: string | null;
+      payload?: Partial<TripTodoItem> | null;
       created_at: string;
     }>) {
       if (!todosByTrip[row.trip_id]) todosByTrip[row.trip_id] = [];
+      const extra = row.payload && typeof row.payload === 'object' ? row.payload : {};
       todosByTrip[row.trip_id].push({
+        ...extra,
         id: row.id,
         tripId: row.trip_id,
         text: row.text,
         completed: row.completed,
         createdAt: row.created_at,
+        scope: row.scope ?? extra.scope ?? 'group',
+        ownerId: row.owner_id ?? extra.ownerId ?? row.created_by,
       });
     }
   }

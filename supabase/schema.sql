@@ -89,8 +89,16 @@ create table if not exists public.trip_todos (
   text text not null,
   completed boolean not null default false,
   created_by text not null,
+  scope text not null default 'group' check (scope in ('group', 'personal')),
+  owner_id text,
+  payload jsonb not null default '{}'::jsonb,
   created_at timestamptz not null default now()
 );
+
+-- Migration for existing trip_todos tables
+alter table public.trip_todos add column if not exists scope text not null default 'group';
+alter table public.trip_todos add column if not exists owner_id text;
+alter table public.trip_todos add column if not exists payload jsonb not null default '{}'::jsonb;
 
 create table if not exists public.trip_notes (
   trip_id text not null references public.trips(id) on delete cascade,
@@ -282,22 +290,46 @@ create policy "trip_notices_delete" on public.trip_notices
     and (author_id = public.clerk_user_id() or public.is_trip_admin(trip_id))
   );
 
--- Todos policies
+-- Todos policies (group visible to active members; personal visible/editable ONLY to owner)
 drop policy if exists "trip_todos_select" on public.trip_todos;
 create policy "trip_todos_select" on public.trip_todos
-  for select using (public.is_active_trip_member(trip_id));
+  for select using (
+    public.is_active_trip_member(trip_id)
+    and (
+      scope = 'group'
+      or (scope = 'personal' and coalesce(owner_id, created_by) = public.clerk_user_id())
+    )
+  );
 
 drop policy if exists "trip_todos_insert" on public.trip_todos;
 create policy "trip_todos_insert" on public.trip_todos
-  for insert with check (public.is_active_trip_member(trip_id));
+  for insert with check (
+    public.is_active_trip_member(trip_id)
+    and (
+      scope = 'group'
+      or (scope = 'personal' and coalesce(owner_id, created_by) = public.clerk_user_id())
+    )
+  );
 
 drop policy if exists "trip_todos_update" on public.trip_todos;
 create policy "trip_todos_update" on public.trip_todos
-  for update using (public.is_active_trip_member(trip_id));
+  for update using (
+    public.is_active_trip_member(trip_id)
+    and (
+      scope = 'group'
+      or (scope = 'personal' and coalesce(owner_id, created_by) = public.clerk_user_id())
+    )
+  );
 
 drop policy if exists "trip_todos_delete" on public.trip_todos;
 create policy "trip_todos_delete" on public.trip_todos
-  for delete using (public.is_active_trip_member(trip_id));
+  for delete using (
+    public.is_active_trip_member(trip_id)
+    and (
+      scope = 'group'
+      or (scope = 'personal' and coalesce(owner_id, created_by) = public.clerk_user_id())
+    )
+  );
 
 -- Private Notes policies (ONLY owner can read/write, even if someone else is Trip Admin)
 drop policy if exists "trip_notes_select_owner" on public.trip_notes;

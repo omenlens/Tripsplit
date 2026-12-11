@@ -465,21 +465,85 @@ export const tripRepository = {
     safeWriteJson(STORAGE_KEYS.privateNotes, allNotes);
   },
 
-  // Trip To-do List: scoped per tripId (filtered up to leftAt if viewer left)
+  // Trip To-do List: My (private) & Crew (shared, with assignees + visibility)
   getTodos(tripId: string): TripTodoItem[] {
     const allTodos = safeReadJson<TripTodoItem[]>(STORAGE_KEYS.todos, []);
     const leftAt = this.getViewerLeftAt(tripId);
     const leftMs = leftAt ? new Date(leftAt).getTime() : null;
     return allTodos.filter((item) => {
       if (item.tripId !== tripId) return false;
-      if (leftMs !== null && new Date(item.createdAt).getTime() > leftMs) return false;
+      if (item.scope !== 'personal' && leftMs !== null && new Date(item.createdAt).getTime() > leftMs) {
+        return false;
+      }
       return true;
     });
   },
 
-  async addTodo(tripId: string, rawText: string): Promise<TripTodoItem[]> {
-    const text = rawText.trim();
+  getMyTodos(
+    tripId: string,
+    viewerId: string = tripRepository.getCurrentViewerId()
+  ): TripTodoItem[] {
+    return this.getTodos(tripId).filter(
+      (item) => item.scope === 'personal' && item.ownerId === viewerId
+    );
+  },
+
+  getCrewTodos(
+    tripId: string,
+    viewerId: string = tripRepository.getCurrentViewerId()
+  ): TripTodoItem[] {
+    const crew = this.getCrew(tripId);
+    const myMember = this.findCrewMemberForViewer(crew, viewerId);
+    return this.getTodos(tripId).filter((item) => {
+      if (item.scope === 'personal') return false;
+      if (item.assigneeScope === 'specific' && item.visibility === 'assigned_only') {
+        if (item.ownerId && item.ownerId.toLowerCase() === viewerId.toLowerCase()) return true;
+        if (!myMember) return false;
+        return (item.assignedMemberIds ?? []).includes(myMember.id);
+      }
+      return true;
+    });
+  },
+
+  canEditTodo(
+    tripId: string,
+    item: TripTodoItem,
+    viewerId: string = tripRepository.getCurrentViewerId()
+  ): boolean {
+    if (item.scope === 'personal') {
+      return !item.ownerId || item.ownerId.toLowerCase() === viewerId.toLowerCase();
+    }
+    if ((item.assigneeScope ?? 'everyone') === 'everyone') {
+      return !this.getViewerLeftAt(tripId, viewerId);
+    }
+    if (this.getViewerLeftAt(tripId, viewerId)) return false;
+    const crew = this.getCrew(tripId);
+    const myMember = this.findCrewMemberForViewer(crew, viewerId);
+    if (!myMember) return false;
+    return (item.assignedMemberIds ?? []).includes(myMember.id);
+  },
+
+  async addTodo(
+    tripId: string,
+    input:
+      | string
+      | {
+          text: string;
+          scope: 'personal' | 'group';
+          assigneeScope?: 'everyone' | 'specific';
+          assignedMemberIds?: string[];
+          visibility?: 'everyone' | 'assigned_only';
+        }
+  ): Promise<TripTodoItem[]> {
+    const opts = typeof input === 'string' ? { text: input, scope: 'group' as const } : input;
+    const text = opts.text.trim();
     if (!text) return this.getTodos(tripId);
+
+    const viewerId = this.getCurrentViewerId();
+    const handle = `@${this.getCurrentUsername().replace(/^@+/, '')}`;
+    const crew = this.getCrew(tripId);
+    const myMember = this.findCrewMemberForViewer(crew, viewerId);
+
     const allTodos = safeReadJson<TripTodoItem[]>(STORAGE_KEYS.todos, []);
     const newItem: TripTodoItem = {
       id: `todo-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -487,7 +551,22 @@ export const tripRepository = {
       text,
       completed: false,
       createdAt: new Date().toISOString(),
+      scope: opts.scope,
+      ownerId: viewerId,
+      createdByMemberId: myMember?.id,
+      createdByName: myMember?.name ?? handle,
+      createdByColorIndex: myMember?.colorIndex ?? 0,
+      assigneeScope: opts.scope === 'group' ? (opts.assigneeScope ?? 'everyone') : undefined,
+      assignedMemberIds:
+        opts.scope === 'group' && opts.assigneeScope === 'specific'
+          ? opts.assignedMemberIds ?? []
+          : undefined,
+      visibility:
+        opts.scope === 'group' && opts.assigneeScope === 'specific'
+          ? (opts.visibility ?? 'everyone')
+          : 'everyone',
     };
+
     if (activeOnlineSupabase && activeOnlineUserId) {
       const { error } = await activeOnlineSupabase.from('trip_todos').insert({
         id: newItem.id,
@@ -495,6 +574,9 @@ export const tripRepository = {
         text: newItem.text,
         completed: newItem.completed,
         created_by: activeOnlineUserId,
+        scope: newItem.scope,
+        owner_id: activeOnlineUserId,
+        payload: newItem,
         created_at: newItem.createdAt,
       });
       if (error) {
@@ -505,20 +587,102 @@ export const tripRepository = {
     return this.getTodos(tripId);
   },
 
-  async toggleTodo(tripId: string, todoId: string): Promise<TripTodoItem[]> {
+  async editTodo(
+    tripId: string,
+    todoId: string,
+    updates: {
+      text: string;
+      assigneeScope?: 'everyone' | 'specific';
+      assignedMemberIds?: string[];
+      visibility?: 'everyone' | 'assigned_only';
+    }
+  ): Promise<TripTodoItem[]> {
+    const cleanText = updates.text.trim();
+    if (!cleanText) return this.getTodos(tripId);
+
+    const viewerId = this.getCurrentViewerId();
+    const handle = `@${this.getCurrentUsername().replace(/^@+/, '')}`;
+    const crew = this.getCrew(tripId);
+    const myMember = this.findCrewMemberForViewer(crew, viewerId);
+
     const allTodos = safeReadJson<TripTodoItem[]>(STORAGE_KEYS.todos, []);
-    let toggledVal: boolean | null = null;
+    const target = allTodos.find((t) => t.id === todoId && t.tripId === tripId);
+    if (!target || !this.canEditTodo(tripId, target, viewerId)) {
+      throw new Error('Only members assigned to this to-do can edit it.');
+    }
+
+    const nowIso = new Date().toISOString();
+    let updatedItem: TripTodoItem | null = null;
+    const next = allTodos.map((item) => {
+      if (item.id !== todoId || item.tripId !== tripId) return item;
+      updatedItem = {
+        ...item,
+        text: cleanText,
+        editedByName: myMember?.name ?? handle,
+        editedAt: nowIso,
+        ...(item.scope !== 'personal'
+          ? {
+              assigneeScope: updates.assigneeScope ?? item.assigneeScope ?? 'everyone',
+              assignedMemberIds:
+                (updates.assigneeScope ?? item.assigneeScope) === 'specific'
+                  ? updates.assignedMemberIds ?? item.assignedMemberIds ?? []
+                  : undefined,
+              visibility:
+                (updates.assigneeScope ?? item.assigneeScope) === 'specific'
+                  ? updates.visibility ?? item.visibility ?? 'everyone'
+                  : 'everyone',
+            }
+          : {}),
+      };
+      return updatedItem;
+    });
+
+    if (activeOnlineSupabase && updatedItem) {
+      const { error } = await activeOnlineSupabase
+        .from('trip_todos')
+        .update({ text: cleanText, payload: updatedItem })
+        .eq('id', todoId)
+        .eq('trip_id', tripId);
+      if (error) {
+        throw new Error(error.message || 'Could not update to-do item.');
+      }
+    }
+    safeWriteJson(STORAGE_KEYS.todos, next);
+    return this.getTodos(tripId);
+  },
+
+  async toggleTodo(tripId: string, todoId: string): Promise<TripTodoItem[]> {
+    const viewerId = this.getCurrentViewerId();
+    const handle = `@${this.getCurrentUsername().replace(/^@+/, '')}`;
+    const crew = this.getCrew(tripId);
+    const myMember = this.findCrewMemberForViewer(crew, viewerId);
+
+    const allTodos = safeReadJson<TripTodoItem[]>(STORAGE_KEYS.todos, []);
+    const target = allTodos.find((t) => t.id === todoId && t.tripId === tripId);
+    if (!target || !this.canEditTodo(tripId, target, viewerId)) {
+      throw new Error('Only members assigned to this to-do can update it.');
+    }
+
+    let toggledItem: TripTodoItem | null = null;
+    const nowIso = new Date().toISOString();
     const next = allTodos.map((item) => {
       if (item.id === todoId && item.tripId === tripId) {
-        toggledVal = !item.completed;
-        return { ...item, completed: toggledVal };
+        const completed = !item.completed;
+        toggledItem = {
+          ...item,
+          completed,
+          completedByName: completed ? (myMember?.name ?? handle) : undefined,
+          completedAt: completed ? nowIso : undefined,
+        };
+        return toggledItem;
       }
       return item;
     });
-    if (activeOnlineSupabase && toggledVal !== null) {
+    if (activeOnlineSupabase && toggledItem) {
+      const row = toggledItem as TripTodoItem;
       const { error } = await activeOnlineSupabase
         .from('trip_todos')
-        .update({ completed: toggledVal })
+        .update({ completed: row.completed, payload: row })
         .eq('id', todoId)
         .eq('trip_id', tripId);
       if (error) {
@@ -530,7 +694,12 @@ export const tripRepository = {
   },
 
   async deleteTodo(tripId: string, todoId: string): Promise<TripTodoItem[]> {
+    const viewerId = this.getCurrentViewerId();
     const allTodos = safeReadJson<TripTodoItem[]>(STORAGE_KEYS.todos, []);
+    const target = allTodos.find((t) => t.id === todoId && t.tripId === tripId);
+    if (!target || !this.canEditTodo(tripId, target, viewerId)) {
+      throw new Error('Only members assigned to this to-do can delete it.');
+    }
     const next = allTodos.filter((item) => !(item.id === todoId && item.tripId === tripId));
     if (activeOnlineSupabase) {
       const { error } = await activeOnlineSupabase

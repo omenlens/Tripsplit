@@ -21,6 +21,18 @@ export interface TripTodoItem {
   text: string;
   completed: boolean;
   createdAt: string;
+  scope?: 'personal' | 'group';
+  ownerId?: string;
+  createdByMemberId?: string;
+  createdByName?: string;
+  createdByColorIndex?: number;
+  editedByName?: string;
+  editedAt?: string;
+  completedByName?: string;
+  completedAt?: string;
+  assigneeScope?: 'everyone' | 'specific';
+  assignedMemberIds?: string[];
+  visibility?: 'everyone' | 'assigned_only';
 }
 
 export interface TripNotice {
