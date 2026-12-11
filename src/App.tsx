@@ -396,7 +396,7 @@ export function AppContent({
     <div className="app-outer">
       <div className="phone-shell">
         <BackgroundScenery
-          variant={isEmptyMyTrips ? 'empty' : isMainTripRoute ? 'full' : 'header'}
+          variant={isEmptyMyTrips ? 'empty' : 'full'}
           showPauseControl={route.view === 'my-trips' || isMainTripRoute}
         />
 

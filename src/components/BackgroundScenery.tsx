@@ -48,12 +48,11 @@ export function BackgroundScenery({
   return (
     <>
       <div className={layerClass} aria-hidden="true">
-        <div className="scenery-fade-top" />
         {!videoFailed && !prefersReducedMotion ? (
           <video
             ref={videoRef}
             className="scenery-video"
-            src="/video/Tripsplit_Background_Loop.mp4"
+            src="/scenes/paper-journeys-loop.mp4"
             poster="/scenes/taj-mahal.svg"
             autoPlay
             loop
@@ -68,7 +67,6 @@ export function BackgroundScenery({
             style={{ backgroundImage: 'url("/scenes/taj-mahal.svg")' }}
           />
         )}
-        <div className="scenery-fade-bottom" />
       </div>
 
       {showPauseControl && !prefersReducedMotion && (
