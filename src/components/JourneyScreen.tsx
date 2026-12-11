@@ -176,7 +176,11 @@ export function JourneyScreen({
     origX: 0,
     origY: 0,
   });
-  const pinchRef = useRef<{ startDist: number; startZoom: number } | null>(null);
+  const pinchRef = useRef<{
+    startDist: number;
+    startZoom: number;
+    startPan: { x: number; y: number };
+  } | null>(null);
 
   // Live Google Maps refs
   const mapContainerRef = useRef<HTMLDivElement>(null);
@@ -670,10 +674,30 @@ export function JourneyScreen({
     dragRef.current.active = false;
   }
 
+  function zoomTowardClientPoint(
+    nextZoomRaw: number,
+    clientX: number,
+    clientY: number,
+    el: HTMLDivElement,
+    baseZoom: number = zoom,
+    basePan: { x: number; y: number } = pan
+  ) {
+    const nextZoom = Math.max(0.6, Math.min(3, Number(nextZoomRaw.toFixed(3))));
+    const rect = el.getBoundingClientRect();
+    const cx = clientX - rect.left - rect.width / 2;
+    const cy = clientY - rect.top - rect.height / 2;
+    const ratio = nextZoom / baseZoom;
+    setZoom(nextZoom);
+    setPan({
+      x: cx - (cx - basePan.x) * ratio,
+      y: cy - (cy - basePan.y) * ratio,
+    });
+  }
+
   function handleWheel(e: WheelEvent<HTMLDivElement>) {
     e.preventDefault();
-    const delta = e.deltaY < 0 ? 0.14 : -0.14;
-    setZoom((z) => Math.max(0.6, Math.min(3, Number((z + delta).toFixed(2)))));
+    const delta = e.deltaY < 0 ? 0.16 : -0.16;
+    zoomTowardClientPoint(zoom + delta, e.clientX, e.clientY, e.currentTarget);
   }
 
   function handleTouchStart(e: TouchEvent<HTMLDivElement>) {
@@ -683,7 +707,7 @@ export function JourneyScreen({
         e.touches[0].clientX - e.touches[1].clientX,
         e.touches[0].clientY - e.touches[1].clientY
       );
-      pinchRef.current = { startDist: dist, startZoom: zoom };
+      pinchRef.current = { startDist: dist, startZoom: zoom, startPan: { ...pan } };
     }
   }
 
@@ -695,7 +719,16 @@ export function JourneyScreen({
       );
       if (pinchRef.current.startDist > 0) {
         const next = (pinchRef.current.startZoom * dist) / pinchRef.current.startDist;
-        setZoom(Math.max(0.6, Math.min(3, Number(next.toFixed(2)))));
+        const midX = (e.touches[0].clientX + e.touches[1].clientX) / 2;
+        const midY = (e.touches[0].clientY + e.touches[1].clientY) / 2;
+        zoomTowardClientPoint(
+          next,
+          midX,
+          midY,
+          e.currentTarget,
+          pinchRef.current.startZoom,
+          pinchRef.current.startPan
+        );
       }
     }
   }
