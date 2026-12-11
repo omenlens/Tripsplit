@@ -160,7 +160,7 @@ export async function resolvePlaceQuery(
     }
   }
 
-  // Deterministic local fallback lookup (exact match only; typos return not_found)
+  // Deterministic local fallback lookup, then Nominatim geocoding for any real place worldwide
   const lower = clean.toLowerCase();
   const exact = KNOWN_PLACES.filter((p) => p.name.toLowerCase() === lower);
   if (exact.length === 1) {
@@ -169,7 +169,72 @@ export async function resolvePlaceQuery(
   if (exact.length > 1) {
     return { status: 'ambiguous', candidates: exact };
   }
+
+  const nomResults = await nominatimSearch(clean);
+  if (nomResults.length === 1) {
+    return { status: 'resolved', bestMatch: nomResults[0], candidates: nomResults };
+  }
+  if (nomResults.length > 1) {
+    const exactNom = nomResults.filter((r) => r.name.toLowerCase() === lower);
+    if (exactNom.length === 1) {
+      return { status: 'resolved', bestMatch: exactNom[0], candidates: nomResults };
+    }
+    return { status: 'resolved', bestMatch: nomResults[0], candidates: nomResults };
+  }
   return { status: 'not_found', candidates: [] };
+}
+
+const nominatimCache = new Map<string, PlaceCandidate[]>();
+
+async function nominatimSearch(query: string): Promise<PlaceCandidate[]> {
+  const key = query.trim().toLowerCase();
+  if (!key || key.replace(/[^a-zA-Z]/g, '').length < 2) return [];
+  if (nominatimCache.has(key)) return nominatimCache.get(key)!;
+
+  try {
+    const res = await fetch(
+      `https://nominatim.openstreetmap.org/search?format=json&limit=5&q=${encodeURIComponent(query)}`,
+      { headers: { Accept: 'application/json' } }
+    );
+    if (!res.ok) return [];
+    const data = (await res.json()) as Array<{
+      place_id: number;
+      display_name: string;
+      name?: string;
+      lat: string;
+      lon: string;
+    }>;
+    const mapped: PlaceCandidate[] = data
+      .map((item) => {
+        const lat = Number(item.lat);
+        const lng = Number(item.lon);
+        if (Number.isNaN(lat) || Number.isNaN(lng)) return null;
+        const shortName = item.name?.trim() || item.display_name.split(',')[0].trim() || query;
+        return {
+          placeId: `nom-${item.place_id}`,
+          name: shortName,
+          formattedAddress: item.display_name,
+          lat,
+          lng,
+        };
+      })
+      .filter((x): x is PlaceCandidate => x !== null);
+    nominatimCache.set(key, mapped);
+    return mapped;
+  } catch {
+    return [];
+  }
+}
+
+export function buildGoogleMapsEmbedUrl(locations: string[]): string | null {
+  const clean = locations.map((l) => l.trim()).filter(Boolean);
+  if (clean.length === 0) return null;
+  if (clean.length === 1) {
+    return `https://maps.google.com/maps?q=${encodeURIComponent(clean[0])}&z=11&output=embed`;
+  }
+  const saddr = encodeURIComponent(clean[0]);
+  const daddr = clean.slice(1).map((c) => encodeURIComponent(c)).join('+to:');
+  return `https://maps.google.com/maps?saddr=${saddr}&daddr=${daddr}&output=embed`;
 }
 
 export async function searchPlaceCandidates(query: string): Promise<PlaceCandidate[]> {
@@ -205,11 +270,14 @@ export async function searchPlaceCandidates(query: string): Promise<PlaceCandida
   }
 
   const lower = clean.toLowerCase();
-  return KNOWN_PLACES.filter(
+  const localMatches = KNOWN_PLACES.filter(
     (p) =>
       p.name.toLowerCase().includes(lower) ||
       p.formattedAddress.toLowerCase().includes(lower)
   );
+  if (localMatches.length > 0) return localMatches;
+
+  return nominatimSearch(clean);
 }
 
 export async function computeLegRoute(

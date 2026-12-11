@@ -24,6 +24,7 @@ import {
 } from 'lucide-react';
 import {
   buildExternalGoogleMapsUrl,
+  buildGoogleMapsEmbedUrl,
   computeLegRoute,
   hasGoogleMapsApiKey,
   loadGoogleMapsSdk,
@@ -159,7 +160,7 @@ export function JourneyScreen({
   onTripUpdated,
 }: JourneyScreenProps) {
   const [sdkReady, setSdkReady] = useState(false);
-  const [sdkFailed, setSdkFailed] = useState(false);
+  const [mapViewMode, setMapViewMode] = useState<'google' | 'schematic'>('google');
   const [isResolving, setIsResolving] = useState(true);
   const [resolvedNodes, setResolvedNodes] = useState<ResolvedNodeState[]>([]);
   const [legRoutes, setLegRoutes] = useState<Array<LegRouteResult | null>>([]);
@@ -238,13 +239,11 @@ export function JourneyScreen({
     let active = true;
     if (!hasGoogleMapsApiKey()) {
       setSdkReady(false);
-      setSdkFailed(true);
       return;
     }
     loadGoogleMapsSdk().then((ok) => {
       if (!active) return;
       setSdkReady(ok);
-      setSdkFailed(!ok);
     });
     return () => {
       active = false;
@@ -751,18 +750,56 @@ export function JourneyScreen({
 
       {/* Interactive Map Container */}
       <div className="journey-map-card">
-        {((sdkFailed && !sdkReady) || !totalSummary.allComplete) && (
-          <div className="journey-fallback-notice" role="status">
-            <strong>Route preview</strong> ·{' '}
-            {totalSummary.anyMapped
-              ? 'Dotted zig-zag legs are approximate (unmapped places)'
-              : 'Schematic itinerary'}
-          </div>
-        )}
+        {(() => {
+          const resolvedAddresses = resolvedNodes
+            .filter((r) => r.resolution.status === 'resolved' && r.resolution.bestMatch)
+            .map((r) => r.resolution.bestMatch!.formattedAddress || r.node.name);
+          const anyResolved = resolvedAddresses.length > 0;
+          const embedUrl = buildGoogleMapsEmbedUrl(resolvedAddresses);
+          const showGoogleMap = anyResolved && mapViewMode === 'google';
 
-        {sdkReady && resolvedNodes.some((r) => r.resolution.status === 'resolved') ? (
-          <div ref={mapContainerRef} className="journey-google-map" />
-        ) : (
+          return (
+            <>
+              {(!anyResolved || !totalSummary.allComplete || !showGoogleMap) && (
+                <div
+                  className="journey-fallback-notice"
+                  role="status"
+                  style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}
+                >
+                  <span>
+                    <strong>Route preview</strong> ·{' '}
+                    {totalSummary.anyMapped
+                      ? 'Dotted zig-zag legs are approximate (unmapped places)'
+                      : anyResolved
+                        ? 'Google Maps route'
+                        : 'Schematic itinerary'}
+                  </span>
+                  {anyResolved && (
+                    <button
+                      type="button"
+                      className="back-btn"
+                      style={{ minHeight: '24px', padding: '2px 8px', fontSize: '11.5px' }}
+                      onClick={() => setMapViewMode((m) => (m === 'google' ? 'schematic' : 'google'))}
+                    >
+                      {mapViewMode === 'google' ? 'Schematic' : 'Google Maps'}
+                    </button>
+                  )}
+                </div>
+              )}
+
+              {showGoogleMap && sdkReady ? (
+                <div ref={mapContainerRef} className="journey-google-map" />
+              ) : showGoogleMap && embedUrl ? (
+                <iframe
+                  title="Google Maps trip route"
+                  src={embedUrl}
+                  className="journey-google-map"
+                  style={{ border: 0 }}
+                  loading="lazy"
+                  referrerPolicy="no-referrer-when-downgrade"
+                  allowFullScreen
+                />
+              ) : (
           <div
             className="journey-offline-map"
             onPointerDown={handlePointerDown}
@@ -903,9 +940,12 @@ export function JourneyScreen({
                   </g>
                 );
               })}
-            </svg>
-          </div>
-        )}
+              </svg>
+            </div>
+              )}
+            </>
+          );
+        })()}
 
         {/* Map Controls: Zoom + / - and Fit full route */}
         <div className="journey-map-controls">
