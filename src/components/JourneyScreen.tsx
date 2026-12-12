@@ -325,12 +325,23 @@ export function JourneyScreen({
       googleMapRef.current = new g.maps.Map(mapContainerRef.current, {
         center: { lat: 26.9124, lng: 75.7873 },
         zoom: 6,
+        minZoom: 2,
+        maxZoom: 20,
         disableDefaultUI: false,
         zoomControl: true,
         mapTypeControl: false,
         streetViewControl: false,
         fullscreenControl: false,
-        gestureHandling: 'greedy',
+        draggable: handPanEnabled,
+        scrollwheel: true,
+        disableDoubleClickZoom: false,
+        gestureHandling: handPanEnabled ? 'greedy' : 'none',
+      });
+    } else {
+      googleMapRef.current.setOptions({
+        draggable: handPanEnabled,
+        scrollwheel: true,
+        gestureHandling: handPanEnabled ? 'greedy' : 'none',
       });
     }
 
