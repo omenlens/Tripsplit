@@ -81,9 +81,9 @@ export function MiniNotepadIcon() {
     <img
       src="/icons/notepad.png"
       alt=""
-      width={28}
-      height={28}
-      style={{ objectFit: 'contain', flexShrink: 0 }}
+      width={30}
+      height={30}
+      className="mini-notepad-icon-3d"
       aria-hidden="true"
     />
   );

@@ -688,24 +688,40 @@ button {
 
 .fab-add {
   pointer-events: auto;
-  width: 58px;
-  height: 58px;
+  width: 60px;
+  height: 60px;
   border-radius: 999px;
-  background-color: var(--accent);
+  background: linear-gradient(
+    145deg,
+    color-mix(in srgb, var(--accent) 82%, #ffffff 18%) 0%,
+    var(--accent) 55%,
+    color-mix(in srgb, var(--accent) 78%, #000000 22%) 100%
+  );
+  border: 1.5px solid rgba(255, 255, 255, 0.55);
   color: var(--accent-contrast);
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  box-shadow: var(--shadow-fab);
-  transition: transform 160ms var(--ease-out), background-color 160ms var(--ease-out);
+  box-shadow: inset 0 2px 3px rgba(255, 255, 255, 0.48),
+    inset 0 -3px 6px rgba(0, 0, 0, 0.28),
+    0 5px 0 color-mix(in srgb, var(--accent) 55%, #1a100c),
+    0 12px 24px rgba(0, 0, 0, 0.28);
+  transition: transform 160ms var(--ease-out), box-shadow 160ms var(--ease-out);
+}
+
+.fab-add svg {
+  filter: drop-shadow(0 2px 2px rgba(0, 0, 0, 0.35));
 }
 
 .fab-add:hover {
-  background-color: var(--accent-hover);
+  transform: translateY(-2px) scale(1.04);
 }
 
 .fab-add:active {
-  transform: scale(0.96);
+  transform: translateY(3px) scale(0.97);
+  box-shadow: inset 0 2px 3px rgba(255, 255, 255, 0.35),
+    0 2px 0 color-mix(in srgb, var(--accent) 55%, #1a100c),
+    0 5px 12px rgba(0, 0, 0, 0.24);
 }
 
 /* Undo Toast */
@@ -1269,6 +1285,25 @@ button {
   object-fit: contain;
   display: block;
   pointer-events: none;
+  filter: drop-shadow(0 5px 7px rgba(28, 18, 10, 0.38)) drop-shadow(0 1px 0 rgba(255, 255, 255, 0.55));
+  transition: transform 180ms var(--ease-out), filter 180ms var(--ease-out);
+}
+
+.mini-notepad-icon-3d {
+  object-fit: contain;
+  flex-shrink: 0;
+  filter: drop-shadow(0 4px 5px rgba(28, 18, 10, 0.34)) drop-shadow(0 1px 0 rgba(255, 255, 255, 0.55));
+  transition: transform 180ms var(--ease-out);
+}
+
+.mini-notepad-btn:hover .mini-notepad-icon-3d {
+  transform: translateY(-1px) scale(1.06);
+}
+
+.orbit-btn:hover .orbit-atlas-icon,
+.orbit-center-btn:hover .orbit-atlas-icon {
+  transform: translateY(-2px) scale(1.08);
+  filter: drop-shadow(0 8px 10px rgba(28, 18, 10, 0.44)) drop-shadow(0 1px 0 rgba(255, 255, 255, 0.65));
 }
 
 .orbit-track {
@@ -1347,24 +1382,33 @@ button {
   width: 100%;
   height: 100%;
   border-radius: 999px;
-  background: linear-gradient(
-    155deg,
-    color-mix(in srgb, var(--bg-card) 86%, var(--accent) 14%) 0%,
-    color-mix(in srgb, var(--bg-parchment) 84%, var(--accent) 16%) 100%
+  background: radial-gradient(
+    circle at 32% 24%,
+    #ffffff 0%,
+    color-mix(in srgb, var(--bg-card) 86%, var(--accent) 14%) 52%,
+    color-mix(in srgb, var(--bg-parchment) 80%, var(--accent) 20%) 100%
   );
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: 3px;
-  box-shadow: inset 0 2px 3px rgba(255, 255, 255, 0.78),
-    inset 0 -2px 5px rgba(0, 0, 0, 0.1),
-    0 7px 18px rgba(0, 0, 0, 0.18);
-  transition: transform 180ms var(--ease-out);
+  box-shadow: inset 0 3px 5px rgba(255, 255, 255, 0.85),
+    inset 0 -4px 7px rgba(41, 28, 14, 0.16),
+    0 4px 0 color-mix(in srgb, var(--accent) 36%, var(--border-warm)),
+    0 10px 22px rgba(0, 0, 0, 0.22);
+  transition: transform 180ms var(--ease-out), box-shadow 180ms var(--ease-out);
+}
+
+.orbit-btn:hover {
+  transform: translateY(-2px) scale(1.04);
 }
 
 .orbit-btn:active {
-  transform: scale(0.95);
+  transform: translateY(2px) scale(0.96);
+  box-shadow: inset 0 2px 4px rgba(255, 255, 255, 0.72),
+    0 2px 0 color-mix(in srgb, var(--accent) 36%, var(--border-warm)),
+    0 5px 12px rgba(0, 0, 0, 0.18);
 }
 
 .orbit-rim {
@@ -1485,10 +1529,17 @@ button {
 }
 
 .edge-plus-strip {
-  min-width: 112px;
-  height: 48px;
+  min-width: 114px;
+  height: 50px;
   border-radius: 999px 0 0 999px;
-  background-color: var(--accent);
+  background: linear-gradient(
+    145deg,
+    color-mix(in srgb, var(--accent) 82%, #ffffff 18%) 0%,
+    var(--accent) 55%,
+    color-mix(in srgb, var(--accent) 78%, #000000 22%) 100%
+  );
+  border: 1.5px solid rgba(255, 255, 255, 0.52);
+  border-right: none;
   color: var(--accent-contrast);
   display: inline-flex;
   align-items: center;
@@ -1496,22 +1547,34 @@ button {
   gap: 8px;
   padding: 0 18px 0 22px;
   font-size: 16px;
-  font-weight: 600;
-  box-shadow: var(--shadow-fab);
+  font-weight: 700;
+  box-shadow: inset 0 2px 3px rgba(255, 255, 255, 0.48),
+    inset 0 -3px 6px rgba(0, 0, 0, 0.25),
+    0 4px 0 color-mix(in srgb, var(--accent) 55%, #1a100c),
+    0 10px 22px rgba(0, 0, 0, 0.26);
   flex-shrink: 0;
-  transition: transform 180ms var(--ease-out), background-color 160ms var(--ease-out);
+  transition: transform 180ms var(--ease-out), box-shadow 180ms var(--ease-out);
 }
 
 .edge-plus-strip:hover {
-  background-color: var(--accent-hover);
+  transform: translateX(-2px) translateY(-1px);
 }
 
 .edge-plus-strip:active {
-  transform: scale(0.97);
+  transform: translateY(2px) scale(0.97);
 }
 
 .edge-plus-icon {
+  filter: drop-shadow(0 2px 2px rgba(0, 0, 0, 0.35));
   transition: transform 200ms var(--ease-out);
+}
+
+.theme-toggle-btn svg,
+.back-btn svg,
+.scenery-pause-btn svg,
+.journey-ctrl-btn svg,
+.journey-fit-btn svg {
+  filter: drop-shadow(0 1.5px 1.5px rgba(0, 0, 0, 0.18));
 }
 
 .edge-plus-icon--open {
