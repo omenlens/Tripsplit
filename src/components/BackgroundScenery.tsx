@@ -52,7 +52,7 @@ export function BackgroundScenery({
           <video
             ref={videoRef}
             className="scenery-video scenery-video--active"
-            src="/scenes/paper-journeys-loop.mp4"
+            src="/scenes/paper-journeys-calm.mp4"
             poster="/scenes/taj-mahal.svg"
             autoPlay
             loop

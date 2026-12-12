@@ -256,13 +256,13 @@ button {
   width: 100%;
   height: 100%;
   object-fit: cover;
-  opacity: 0.56;
+  opacity: 0.72;
   filter: var(--scenery-filter);
   transition: opacity 300ms ease-in-out;
 }
 
 .scenery-video--active {
-  opacity: 0.56;
+  opacity: 0.72;
 }
 
 .scenery-video--inactive {
