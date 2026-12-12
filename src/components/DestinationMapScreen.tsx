@@ -5,6 +5,7 @@ import {
   hasGoogleMapsApiKey,
   loadGoogleMapsSdk,
   resolvePlaceQuery,
+  searchPlaceCandidates,
   type PlaceCandidate,
 } from '../services/googleMapsService';
 import { tripRepository } from '../services/tripRepository';
@@ -43,6 +44,36 @@ export function DestinationMapScreen({
   const [mapMode, setMapMode] = useState<'vintage' | 'google'>('vintage');
   const [sdkReady, setSdkReady] = useState(false);
   const [googleMapError, setGoogleMapError] = useState(false);
+  const [placeSuggestions, setPlaceSuggestions] = useState<PlaceCandidate[]>([]);
+  const [searchingPlace, setSearchingPlace] = useState(false);
+  const [selectedCandidate, setSelectedCandidate] = useState<PlaceCandidate | null>(null);
+
+  useEffect(() => {
+    if (selectedSegment === null) {
+      setPlaceSuggestions([]);
+      setSelectedCandidate(null);
+      return;
+    }
+    const q = stopDraft.trim();
+    if (q.length < 2) {
+      setPlaceSuggestions([]);
+      setSearchingPlace(false);
+      return;
+    }
+    let cancelled = false;
+    setSearchingPlace(true);
+    const timer = window.setTimeout(() => {
+      void searchPlaceCandidates(q).then((results) => {
+        if (cancelled) return;
+        setPlaceSuggestions(results.slice(0, 4));
+        setSearchingPlace(false);
+      });
+    }, 300);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [stopDraft, selectedSegment]);
 
   useEffect(() => {
     setRouteConnected(false);
@@ -301,7 +332,8 @@ export function DestinationMapScreen({
   }
 
   async function saveStopInsertion() {
-    if (selectedSegment === null || !stopDraft.trim() || isSavingStop) return;
+    const nextName = selectedCandidate?.name || stopDraft.trim();
+    if (selectedSegment === null || !nextName || isSavingStop) return;
 
     if (scrollerRef.current) {
       preservedScrollRef.current = scrollerRef.current.scrollTop;
@@ -313,11 +345,23 @@ export function DestinationMapScreen({
       const result = await tripRepository.insertStopAtSegment(
         trip.id,
         selectedSegment,
-        stopDraft
+        nextName
       );
+      if (result.trip && result.insertedStopId && selectedCandidate) {
+        const updatedTrip = await tripRepository.updateTripLocation(trip.id, result.insertedStopId, {
+          name: selectedCandidate.name,
+          placeId: selectedCandidate.placeId,
+          formattedAddress: selectedCandidate.formattedAddress,
+          lat: selectedCandidate.lat,
+          lng: selectedCandidate.lng,
+        });
+        result.trip = updatedTrip ?? result.trip;
+      }
       setIsSavingStop(false);
       setSelectedSegment(null);
       setStopDraft('');
+      setSelectedCandidate(null);
+      setPlaceSuggestions([]);
       setSaveStatus('saved');
 
       if (result.trip) {
@@ -457,9 +501,12 @@ export function DestinationMapScreen({
                   ref={inputRef}
                   type="text"
                   className="field-input"
-                  placeholder="Destination name"
+                  placeholder="Search legit destination on Maps..."
                   value={stopDraft}
-                  onChange={(e) => setStopDraft(e.target.value)}
+                  onChange={(e) => {
+                    setStopDraft(e.target.value);
+                    setSelectedCandidate(null);
+                  }}
                   aria-label="Destination name"
                 />
                 <button
@@ -471,6 +518,41 @@ export function DestinationMapScreen({
                   <Check size={20} strokeWidth={2.6} />
                 </button>
               </div>
+              {stopDraft.trim().length >= 2 && (
+                <div className="dest-place-suggestions">
+                  {searchingPlace ? (
+                    <div className="dest-place-status">Checking Google Maps…</div>
+                  ) : placeSuggestions.length > 0 ? (
+                    <>
+                      <div className="dest-place-status dest-place-status--ok">
+                        {selectedCandidate
+                          ? `Verified: ${selectedCandidate.name}`
+                          : 'Legit location found — click to select:'}
+                      </div>
+                      {placeSuggestions.map((cand) => (
+                        <button
+                          key={cand.placeId}
+                          type="button"
+                          className={`dest-place-option ${
+                            selectedCandidate?.placeId === cand.placeId ? 'dest-place-option--active' : ''
+                          }`}
+                          onClick={() => {
+                            setSelectedCandidate(cand);
+                            setStopDraft(cand.name);
+                          }}
+                        >
+                          <strong>{cand.name}</strong>
+                          <span>{cand.formattedAddress}</span>
+                        </button>
+                      ))}
+                    </>
+                  ) : (
+                    <div className="dest-place-status">
+                      No exact Maps match yet — you can still add it manually
+                    </div>
+                  )}
+                </div>
+              )}
             </form>
           )}
         </div>
@@ -695,9 +777,12 @@ export function DestinationMapScreen({
                   ref={inputRef}
                   type="text"
                   className="field-input"
-                  placeholder="Destination name"
+                  placeholder="Search legit destination on Maps..."
                   value={stopDraft}
-                  onChange={(e) => setStopDraft(e.target.value)}
+                  onChange={(e) => {
+                    setStopDraft(e.target.value);
+                    setSelectedCandidate(null);
+                  }}
                   aria-label="Destination name"
                 />
                 <button
@@ -709,6 +794,41 @@ export function DestinationMapScreen({
                   <Check size={20} strokeWidth={2.6} />
                 </button>
               </div>
+              {stopDraft.trim().length >= 2 && (
+                <div className="dest-place-suggestions">
+                  {searchingPlace ? (
+                    <div className="dest-place-status">Checking Google Maps…</div>
+                  ) : placeSuggestions.length > 0 ? (
+                    <>
+                      <div className="dest-place-status dest-place-status--ok">
+                        {selectedCandidate
+                          ? `Verified: ${selectedCandidate.name}`
+                          : 'Legit location found — click to select:'}
+                      </div>
+                      {placeSuggestions.map((cand) => (
+                        <button
+                          key={cand.placeId}
+                          type="button"
+                          className={`dest-place-option ${
+                            selectedCandidate?.placeId === cand.placeId ? 'dest-place-option--active' : ''
+                          }`}
+                          onClick={() => {
+                            setSelectedCandidate(cand);
+                            setStopDraft(cand.name);
+                          }}
+                        >
+                          <strong>{cand.name}</strong>
+                          <span>{cand.formattedAddress}</span>
+                        </button>
+                      ))}
+                    </>
+                  ) : (
+                    <div className="dest-place-status">
+                      No exact Maps match yet — you can still add it manually
+                    </div>
+                  )}
+                </div>
+              )}
             </form>
           )}
         </div>

@@ -914,7 +914,8 @@ export function JourneyScreen({
                   title="Google Maps trip route"
                   src={embedUrl}
                   className="journey-google-map"
-                  style={{ border: 0 }}
+                  style={{ border: 0, touchAction: 'none', pointerEvents: 'auto' }}
+                  scrolling="no"
                   loading="lazy"
                   referrerPolicy="no-referrer-when-downgrade"
                   allowFullScreen
