@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type PointerEvent, type TouchEvent, type WheelEvent } from 'react';
+import L from 'leaflet';
 import {
   AlertTriangle,
   ArrowDown,
@@ -26,7 +27,6 @@ import {
 import { Flag3D, MapMarkers3DDefs, Pin3D } from './MapMarkers3D';
 import {
   buildExternalGoogleMapsUrl,
-  buildGoogleMapsEmbedUrl,
   computeLegRoute,
   hasGoogleMapsApiKey,
   loadGoogleMapsSdk,
@@ -192,6 +192,12 @@ export function JourneyScreen({
   const googleMapRef = useRef<any>(null);
   const mapOverlaysRef = useRef<any[]>([]);
   const hasFittedRef = useRef(false);
+
+  // Free-forever Leaflet + OpenStreetMap refs (used when Google Maps JS API key is absent)
+  const leafletContainerRef = useRef<HTMLDivElement>(null);
+  const leafletMapRef = useRef<L.Map | null>(null);
+  const leafletLayerGroupRef = useRef<L.LayerGroup | null>(null);
+  const hasFittedLeafletRef = useRef(false);
 
   // Edit Location modal state
   const [editingNode, setEditingNode] = useState<ItineraryNode | null>(null);
@@ -478,6 +484,147 @@ export function JourneyScreen({
     }
   }, [sdkReady, resolvedNodes, legRoutes]);
 
+  // Free-forever Leaflet + OpenStreetMap interactive map (when Google Maps JS API key is absent)
+  useEffect(() => {
+    const useLeaflet = !sdkReady && mapViewMode === 'google' && resolvedNodes.some((r) => Boolean(r.resolution.bestMatch));
+    if (!useLeaflet) {
+      if (leafletMapRef.current) {
+        leafletMapRef.current.remove();
+        leafletMapRef.current = null;
+        leafletLayerGroupRef.current = null;
+        hasFittedLeafletRef.current = false;
+      }
+      return;
+    }
+    if (!leafletContainerRef.current) return;
+
+    if (!leafletMapRef.current) {
+      const map = L.map(leafletContainerRef.current, {
+        center: [26.9124, 75.7873],
+        zoom: 6,
+        minZoom: 2,
+        maxZoom: 19,
+        zoomControl: false,
+        dragging: handPanEnabled,
+        touchZoom: true,
+        scrollWheelZoom: true,
+        doubleClickZoom: true,
+        boxZoom: true,
+      });
+
+      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        attribution: '&copy; OpenStreetMap contributors',
+        maxZoom: 19,
+      }).addTo(map);
+
+      leafletLayerGroupRef.current = L.layerGroup().addTo(map);
+      leafletMapRef.current = map;
+    }
+
+    const map = leafletMapRef.current;
+    const layerGroup = leafletLayerGroupRef.current;
+    if (!map || !layerGroup) return;
+
+    if (handPanEnabled) {
+      map.dragging.enable();
+    } else {
+      map.dragging.disable();
+    }
+
+    layerGroup.clearLayers();
+    const bounds = L.latLngBounds([]);
+    let anyPoint = false;
+
+    const geoByKey: Record<string, { lat: number; lng: number; resolved: boolean }> = {};
+    resolvedNodes.forEach((item, idx) => {
+      const m = item.resolution.bestMatch;
+      if (m) {
+        geoByKey[item.node.targetKey] = { lat: m.lat, lng: m.lng, resolved: true };
+      } else {
+        const prevKey = idx > 0 ? resolvedNodes[idx - 1].node.targetKey : undefined;
+        const prev = prevKey ? geoByKey[prevKey] : undefined;
+        geoByKey[item.node.targetKey] = prev
+          ? { lat: prev.lat + 0.5, lng: prev.lng + 0.5, resolved: false }
+          : { lat: 26.9 + idx * 0.4, lng: 75.7 + idx * 0.4, resolved: false };
+      }
+    });
+
+    for (const item of resolvedNodes) {
+      const pt = geoByKey[item.node.targetKey];
+      if (!pt) continue;
+      anyPoint = true;
+      bounds.extend([pt.lat, pt.lng]);
+
+      const color = !pt.resolved
+        ? '#6B7280'
+        : item.node.role === 'Start'
+          ? '#2563EB'
+          : item.node.role === 'Finish'
+            ? '#0D9488'
+            : '#D97706';
+      const label =
+        item.node.role === 'Start'
+          ? 'S'
+          : item.node.role === 'Finish'
+            ? 'F'
+            : String(item.node.stopNumber ?? '');
+
+      const icon = L.divIcon({
+        className: 'leaflet-pin-badge-wrap',
+        html: `<div style="width:26px;height:26px;border-radius:999px;background:${color};color:#fff;border:2px solid #fff;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:11px;box-shadow:0 3px 8px rgba(0,0,0,0.35);cursor:pointer;">${label}</div>`,
+        iconSize: [26, 26],
+        iconAnchor: [13, 13],
+      });
+
+      const marker = L.marker([pt.lat, pt.lng], {
+        icon,
+        title: `${item.node.role}: ${item.node.name}`,
+      });
+      marker.on('click', () => {
+        setSelectedPinKey(item.node.targetKey);
+      });
+      marker.addTo(layerGroup);
+    }
+
+    legRoutes.forEach((leg, idx) => {
+      const fromNode = resolvedNodes[idx];
+      const toNode = resolvedNodes[idx + 1];
+      if (!fromNode || !toNode) return;
+      const p1 = geoByKey[fromNode.node.targetKey];
+      const p2 = geoByKey[toNode.node.targetKey];
+      if (!p1 || !p2) return;
+
+      if (leg?.polyline && leg.polyline.length >= 2 && !leg.visualOnly) {
+        L.polyline(
+          leg.polyline.map((c) => [c.lat, c.lng] as [number, number]),
+          { color: '#2563EB', weight: 4, opacity: 0.88 }
+        ).addTo(layerGroup);
+      } else {
+        const zig = buildZigZagGeoPath(p1, p2).map((c) => [c.lat, c.lng] as [number, number]);
+        L.polyline(zig, {
+          color: '#6B7280',
+          weight: 3.5,
+          opacity: 0.85,
+          dashArray: '6 8',
+        }).addTo(layerGroup);
+      }
+    });
+
+    if (anyPoint && !hasFittedLeafletRef.current) {
+      map.fitBounds(bounds, { padding: [36, 36] });
+      hasFittedLeafletRef.current = true;
+    }
+  }, [sdkReady, mapViewMode, resolvedNodes, legRoutes, handPanEnabled]);
+
+  useEffect(() => {
+    return () => {
+      if (leafletMapRef.current) {
+        leafletMapRef.current.remove();
+        leafletMapRef.current = null;
+      }
+    };
+  }, []);
+
   function fitFullRoute() {
     if (sdkReady && googleMapRef.current) {
       const g = (window as unknown as { google?: any }).google;
@@ -494,6 +641,20 @@ export function JourneyScreen({
       }
       if (count > 0) {
         googleMapRef.current.fitBounds(bounds, 44);
+      }
+      return;
+    }
+    if (leafletMapRef.current) {
+      const bounds = L.latLngBounds([]);
+      let count = 0;
+      for (const r of resolvedNodes) {
+        if (r.resolution.status === 'resolved' && r.resolution.bestMatch) {
+          bounds.extend([r.resolution.bestMatch.lat, r.resolution.bestMatch.lng]);
+          count++;
+        }
+      }
+      if (count > 0) {
+        leafletMapRef.current.fitBounds(bounds, { padding: [36, 36] });
       }
       return;
     }
@@ -875,7 +1036,6 @@ export function JourneyScreen({
             .filter((r) => r.resolution.status === 'resolved' && r.resolution.bestMatch)
             .map((r) => r.resolution.bestMatch!.formattedAddress || r.node.name);
           const anyResolved = resolvedAddresses.length > 0;
-          const embedUrl = buildGoogleMapsEmbedUrl(resolvedAddresses);
           const showGoogleMap = anyResolved && mapViewMode === 'google';
 
           return (
@@ -909,17 +1069,8 @@ export function JourneyScreen({
 
               {showGoogleMap && sdkReady ? (
                 <div ref={mapContainerRef} className="journey-google-map" />
-              ) : showGoogleMap && embedUrl ? (
-                <iframe
-                  title="Google Maps trip route"
-                  src={embedUrl}
-                  className="journey-google-map"
-                  style={{ border: 0, touchAction: 'none', pointerEvents: 'auto' }}
-                  scrolling="no"
-                  loading="lazy"
-                  referrerPolicy="no-referrer-when-downgrade"
-                  allowFullScreen
-                />
+              ) : showGoogleMap ? (
+                <div ref={leafletContainerRef} className="journey-google-map" />
               ) : (
           <div
             className="journey-offline-map"
@@ -1061,8 +1212,7 @@ export function JourneyScreen({
               </svg>
             </div>
               )}
-              {(!showGoogleMap || sdkReady) && (
-                <div className="journey-map-controls">
+              <div className="journey-map-controls">
                   <div style={{ display: 'flex', gap: '6px' }}>
                     <button
                       type="button"
@@ -1070,6 +1220,8 @@ export function JourneyScreen({
                       onClick={() => {
                         if (sdkReady && googleMapRef.current) {
                           googleMapRef.current.setZoom((googleMapRef.current.getZoom() ?? 6) + 1);
+                        } else if (showGoogleMap && leafletMapRef.current) {
+                          leafletMapRef.current.zoomIn();
                         } else {
                           setZoom((z) => Math.min(3, Number((z + 0.25).toFixed(2))));
                         }
@@ -1084,6 +1236,8 @@ export function JourneyScreen({
                       onClick={() => {
                         if (sdkReady && googleMapRef.current) {
                           googleMapRef.current.setZoom(Math.max(2, (googleMapRef.current.getZoom() ?? 6) - 1));
+                        } else if (showGoogleMap && leafletMapRef.current) {
+                          leafletMapRef.current.zoomOut();
                         } else {
                           setZoom((z) => Math.max(0.6, Number((z - 0.25).toFixed(2))));
                         }
@@ -1110,6 +1264,9 @@ export function JourneyScreen({
                             draggable: next,
                             gestureHandling: next ? 'greedy' : 'none',
                           });
+                        } else if (leafletMapRef.current) {
+                          if (next) leafletMapRef.current.dragging.enable();
+                          else leafletMapRef.current.dragging.disable();
                         }
                       }}
                     >
@@ -1127,7 +1284,6 @@ export function JourneyScreen({
                     <span>Fit full route</span>
                   </button>
                 </div>
-              )}
             </>
           );
         })()}

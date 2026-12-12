@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import L from 'leaflet';
 import { ArrowLeft, Check, X } from 'lucide-react';
 import {
   computeLegRoute,
@@ -88,6 +89,12 @@ export function DestinationMapScreen({
   const googleMapRef = useRef<any>(null);
   const googleOverlaysRef = useRef<any[]>([]);
   const hasFittedGoogleRef = useRef(false);
+
+  // Free-forever Leaflet + OpenStreetMap refs (used when Google Maps JS API key is absent)
+  const leafletContainerRef = useRef<HTMLDivElement>(null);
+  const leafletMapRef = useRef<L.Map | null>(null);
+  const leafletLayerGroupRef = useRef<L.LayerGroup | null>(null);
+  const hasFittedLeafletRef = useRef(false);
 
   useEffect(() => {
     if (mapMode !== 'google') {
@@ -290,6 +297,157 @@ export function DestinationMapScreen({
     };
   }, [mapMode, sdkReady, orderedLocations, selectedSegment]);
 
+  // Free-forever Leaflet + OpenStreetMap clickable route map (when Google Maps JS API key is absent)
+  useEffect(() => {
+    const useLeaflet = mapMode === 'google' && !sdkReady;
+    if (!useLeaflet) {
+      if (leafletMapRef.current) {
+        leafletMapRef.current.remove();
+        leafletMapRef.current = null;
+        leafletLayerGroupRef.current = null;
+        hasFittedLeafletRef.current = false;
+      }
+      return;
+    }
+    if (!leafletContainerRef.current) return;
+
+    let cancelled = false;
+
+    if (!leafletMapRef.current) {
+      const map = L.map(leafletContainerRef.current, {
+        center: [26.9124, 75.7873],
+        zoom: 6,
+        minZoom: 2,
+        maxZoom: 19,
+        zoomControl: true,
+        dragging: true,
+        touchZoom: true,
+        scrollWheelZoom: true,
+        doubleClickZoom: true,
+      });
+
+      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        attribution: '&copy; OpenStreetMap contributors',
+        maxZoom: 19,
+      }).addTo(map);
+
+      leafletLayerGroupRef.current = L.layerGroup().addTo(map);
+      leafletMapRef.current = map;
+    }
+
+    const map = leafletMapRef.current;
+    const layerGroup = leafletLayerGroupRef.current;
+    if (!map || !layerGroup) return;
+
+    async function renderLeafletRoute() {
+      const coords: PlaceCandidate[] = await Promise.all(
+        orderedLocations.map(async (loc, i) => {
+          if (typeof loc.lat === 'number' && typeof loc.lng === 'number') {
+            return {
+              placeId: loc.id,
+              name: loc.name,
+              formattedAddress: loc.name,
+              lat: loc.lat,
+              lng: loc.lng,
+            };
+          }
+          const res = await resolvePlaceQuery(loc.name);
+          if (res.bestMatch) return res.bestMatch;
+          return {
+            placeId: `fallback-${loc.id}`,
+            name: loc.name,
+            formattedAddress: loc.name,
+            lat: 26.9 + i * 0.45,
+            lng: 75.7 + (i % 2 === 0 ? 0.3 : -0.3),
+          };
+        })
+      );
+      if (cancelled || !layerGroup) return;
+
+      layerGroup.clearLayers();
+      const bounds = L.latLngBounds([]);
+
+      orderedLocations.forEach((loc, idx) => {
+        const pt = coords[idx];
+        if (!pt) return;
+        bounds.extend([pt.lat, pt.lng]);
+
+        const color =
+          loc.role === 'Start' ? '#2563EB' : loc.role === 'Finish' ? '#0D9488' : '#D97706';
+        const label =
+          loc.role === 'Start'
+            ? 'S'
+            : loc.role === 'Finish'
+              ? 'F'
+              : String((loc as { stopNumber?: number }).stopNumber ?? '');
+
+        const icon = L.divIcon({
+          className: 'leaflet-pin-badge-wrap',
+          html: `<div style="width:26px;height:26px;border-radius:999px;background:${color};color:#fff;border:2px solid #fff;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:11px;box-shadow:0 3px 8px rgba(0,0,0,0.35);">${label}</div>`,
+          iconSize: [26, 26],
+          iconAnchor: [13, 13],
+        });
+
+        L.marker([pt.lat, pt.lng], {
+          icon,
+          title: `${loc.role}: ${loc.name}`,
+        }).addTo(layerGroup);
+      });
+
+      await Promise.all(
+        orderedLocations.slice(0, -1).map(async (_fromLoc, idx) => {
+          const toLoc = orderedLocations[idx + 1];
+          const p1 = coords[idx];
+          const p2 = coords[idx + 1];
+          if (!p1 || !p2) return;
+
+          const leg = await computeLegRoute(p1, p2, toLoc.mode);
+          if (cancelled) return;
+
+          const path = (leg.polyline && leg.polyline.length >= 2 ? leg.polyline : [p1, p2]).map(
+            (c) => [c.lat, c.lng] as [number, number]
+          );
+          const isSelected = selectedSegment === idx;
+
+          const visibleLine = L.polyline(path, {
+            color: isSelected ? '#FF512F' : '#F59E0B',
+            opacity: isSelected ? 0.98 : 0.9,
+            weight: isSelected ? 6 : 4.5,
+          }).addTo(layerGroup);
+
+          const hitLine = L.polyline(path, {
+            color: '#000000',
+            opacity: 0.01,
+            weight: 26,
+          }).addTo(layerGroup);
+
+          const onSegClick = () => handleSelectSegment(idx);
+          visibleLine.on('click', onSegClick);
+          hitLine.on('click', onSegClick);
+        })
+      );
+
+      if (!cancelled && !hasFittedLeafletRef.current && coords.length > 0) {
+        map.fitBounds(bounds, { padding: [36, 36] });
+        hasFittedLeafletRef.current = true;
+      }
+    }
+
+    void renderLeafletRoute();
+    return () => {
+      cancelled = true;
+    };
+  }, [mapMode, sdkReady, orderedLocations, selectedSegment]);
+
+  useEffect(() => {
+    return () => {
+      if (leafletMapRef.current) {
+        leafletMapRef.current.remove();
+        leafletMapRef.current = null;
+      }
+    };
+  }, []);
+
   const count = orderedLocations.length;
   const svgWidth = 356;
   const stepY = 112;
@@ -453,33 +611,16 @@ export function DestinationMapScreen({
 
       {mapMode === 'google' ? (
         <div className="dest-google-map-wrap">
-          {googleMapError ? (
-            <div style={{ padding: '16px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
-              <div style={{ fontSize: '13px', color: 'var(--ink-muted)' }}>
-                Google Maps JS API key is not configured for live map rendering. Choose a route segment below to add a destination:
-              </div>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                {orderedLocations.slice(0, -1).map((fromLoc, idx) => (
-                  <button
-                    key={`gseg-${fromLoc.id}`}
-                    type="button"
-                    className="secondary-btn"
-                    style={{ textAlign: 'left', fontSize: '13px' }}
-                    onClick={() => handleSelectSegment(idx)}
-                  >
-                    + Add between {fromLoc.name} &amp; {orderedLocations[idx + 1].name}
-                  </button>
-                ))}
-              </div>
-            </div>
-          ) : (
+          {sdkReady && !googleMapError ? (
             <div ref={googleMapContainerRef} className="dest-google-map-canvas" />
+          ) : (
+            <div ref={leafletContainerRef} className="dest-google-map-canvas" />
           )}
 
           {selectedSegment !== null && nodes[selectedSegment] && nodes[selectedSegment + 1] && (
             <form
               className="cloud-editor"
-              style={{ bottom: '12px', top: 'auto' }}
+              style={{ bottom: '12px', top: 'auto', zIndex: 1000 }}
               onSubmit={handleInsertSubmit}
             >
               <div className="cloud-editor-header">
