@@ -1,5 +1,12 @@
-import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { ArrowLeft, Check, X } from 'lucide-react';
+import {
+  computeLegRoute,
+  hasGoogleMapsApiKey,
+  loadGoogleMapsSdk,
+  resolvePlaceQuery,
+  type PlaceCandidate,
+} from '../services/googleMapsService';
 import { tripRepository } from '../services/tripRepository';
 import type { Trip } from '../types/trip';
 import { CompassHalo3D, Flag3D, MapMarkers3DDefs, Pin3D, TransportBadge3D } from './MapMarkers3D';
@@ -33,6 +40,9 @@ export function DestinationMapScreen({
   const [saveStatus, setSaveStatus] = useState<'idle' | 'saved' | 'error'>('idle');
   const [highlightedStopId, setHighlightedStopId] = useState<string | null>(null);
   const [routeConnected, setRouteConnected] = useState(false);
+  const [mapMode, setMapMode] = useState<'vintage' | 'google'>('vintage');
+  const [sdkReady, setSdkReady] = useState(false);
+  const [googleMapError, setGoogleMapError] = useState(false);
 
   useEffect(() => {
     setRouteConnected(false);
@@ -43,18 +53,211 @@ export function DestinationMapScreen({
   const scrollerRef = useRef<HTMLDivElement>(null);
   const preservedScrollRef = useRef<number | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const googleMapContainerRef = useRef<HTMLDivElement>(null);
+  const googleMapRef = useRef<any>(null);
+  const googleOverlaysRef = useRef<any[]>([]);
+  const hasFittedGoogleRef = useRef(false);
+
+  useEffect(() => {
+    if (mapMode !== 'google') {
+      googleMapRef.current = null;
+      hasFittedGoogleRef.current = false;
+      return;
+    }
+    if (!hasGoogleMapsApiKey()) {
+      setSdkReady(false);
+      setGoogleMapError(true);
+      return;
+    }
+    setGoogleMapError(false);
+    let cancelled = false;
+    void loadGoogleMapsSdk().then((ok) => {
+      if (cancelled) return;
+      setSdkReady(ok);
+      if (!ok) setGoogleMapError(true);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [mapMode]);
 
   // Ordered bottom-to-top: Start at bottom, stops upward, Finish at top
-  const orderedLocations = [
-    { id: 'start', name: trip.startLocation, role: 'Start' as const },
-    ...(trip.stops ?? []).map((s, idx) => ({
-      id: s.id,
-      name: s.name,
-      role: 'Stop' as const,
-      stopNumber: idx + 1,
-    })),
-    { id: 'finish', name: trip.endLocation, role: 'Finish' as const },
-  ];
+  const orderedLocations = useMemo(
+    () => [
+      {
+        id: 'start',
+        name: trip.startLocation,
+        role: 'Start' as const,
+        lat: trip.startLat,
+        lng: trip.startLng,
+        mode: undefined,
+      },
+      ...(trip.stops ?? []).map((s, idx) => ({
+        id: s.id,
+        name: s.name,
+        role: 'Stop' as const,
+        stopNumber: idx + 1,
+        lat: s.lat,
+        lng: s.lng,
+        mode: s.mode,
+      })),
+      {
+        id: 'finish',
+        name: trip.endLocation,
+        role: 'Finish' as const,
+        lat: trip.endLat,
+        lng: trip.endLng,
+        mode: trip.endMode,
+      },
+    ],
+    [trip.startLocation, trip.startLat, trip.startLng, trip.stops, trip.endLocation, trip.endLat, trip.endLng, trip.endMode]
+  );
+
+  // Render & refresh interactive Google Maps with clickable segment lines
+  useEffect(() => {
+    if (mapMode !== 'google' || !sdkReady || !googleMapContainerRef.current) return;
+    const g = (window as unknown as { google?: any }).google;
+    if (!g?.maps) return;
+
+    let cancelled = false;
+
+    if (!googleMapRef.current) {
+      googleMapRef.current = new g.maps.Map(googleMapContainerRef.current, {
+        center: { lat: 26.9124, lng: 75.7873 },
+        zoom: 6,
+        minZoom: 2,
+        maxZoom: 20,
+        disableDefaultUI: false,
+        zoomControl: true,
+        mapTypeControl: false,
+        streetViewControl: false,
+        fullscreenControl: false,
+        draggable: true,
+        scrollwheel: true,
+        gestureHandling: 'greedy',
+      });
+    }
+
+    const map = googleMapRef.current;
+
+    async function renderGoogleRoute() {
+      const coords: PlaceCandidate[] = await Promise.all(
+        orderedLocations.map(async (loc, i) => {
+          if (typeof loc.lat === 'number' && typeof loc.lng === 'number') {
+            return {
+              placeId: loc.id,
+              name: loc.name,
+              formattedAddress: loc.name,
+              lat: loc.lat,
+              lng: loc.lng,
+            };
+          }
+          const res = await resolvePlaceQuery(loc.name);
+          if (res.bestMatch) {
+            return res.bestMatch;
+          }
+          return {
+            placeId: `fallback-${loc.id}`,
+            name: loc.name,
+            formattedAddress: loc.name,
+            lat: 26.9 + i * 0.45,
+            lng: 75.7 + (i % 2 === 0 ? 0.3 : -0.3),
+          };
+        })
+      );
+      if (cancelled) return;
+
+      for (const ov of googleOverlaysRef.current) {
+        ov.setMap(null);
+      }
+      googleOverlaysRef.current = [];
+
+      const bounds = new g.maps.LatLngBounds();
+
+      orderedLocations.forEach((loc, idx) => {
+        const pt = coords[idx];
+        if (!pt) return;
+        bounds.extend(pt);
+
+        const color =
+          loc.role === 'Start' ? '#2563EB' : loc.role === 'Finish' ? '#0D9488' : '#D97706';
+        const label =
+          loc.role === 'Start'
+            ? 'S'
+            : loc.role === 'Finish'
+              ? 'F'
+              : String((loc as { stopNumber?: number }).stopNumber ?? '');
+
+        const marker = new g.maps.Marker({
+          position: pt,
+          map,
+          title: `${loc.role}: ${loc.name}`,
+          label: { text: label, color: '#FFFFFF', fontWeight: '700', fontSize: '12px' },
+          icon: {
+            path: g.maps.SymbolPath.CIRCLE,
+            scale: 13,
+            fillColor: color,
+            fillOpacity: 1,
+            strokeColor: '#FFFFFF',
+            strokeWeight: 2,
+          },
+        });
+        googleOverlaysRef.current.push(marker);
+      });
+
+      await Promise.all(
+        orderedLocations.slice(0, -1).map(async (_fromLoc, idx) => {
+          const toLoc = orderedLocations[idx + 1];
+          const p1 = coords[idx];
+          const p2 = coords[idx + 1];
+          if (!p1 || !p2) return;
+
+          const leg = await computeLegRoute(p1, p2, toLoc.mode);
+          if (cancelled) return;
+
+          const path = leg.polyline && leg.polyline.length >= 2 ? leg.polyline : [p1, p2];
+          const isSelected = selectedSegment === idx;
+
+          const visibleLine = new g.maps.Polyline({
+            path,
+            geodesic: true,
+            strokeColor: isSelected ? '#FF512F' : '#F59E0B',
+            strokeOpacity: isSelected ? 0.98 : 0.88,
+            strokeWeight: isSelected ? 6 : 4.5,
+            clickable: true,
+            map,
+          });
+
+          const hitLine = new g.maps.Polyline({
+            path,
+            geodesic: true,
+            strokeColor: '#000000',
+            strokeOpacity: 0.01,
+            strokeWeight: 26,
+            clickable: true,
+            zIndex: 10,
+            map,
+          });
+
+          const onSegClick = () => handleSelectSegment(idx);
+          visibleLine.addListener('click', onSegClick);
+          hitLine.addListener('click', onSegClick);
+
+          googleOverlaysRef.current.push(visibleLine, hitLine);
+        })
+      );
+
+      if (!cancelled && !hasFittedGoogleRef.current && coords.some(Boolean)) {
+        map.fitBounds(bounds, 44);
+        hasFittedGoogleRef.current = true;
+      }
+    }
+
+    void renderGoogleRoute();
+    return () => {
+      cancelled = true;
+    };
+  }, [mapMode, sdkReady, orderedLocations, selectedSegment]);
 
   const count = orderedLocations.length;
   const svgWidth = 356;
@@ -157,33 +360,121 @@ export function DestinationMapScreen({
         </div>
       </div>
 
-      <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: '10px', marginBottom: '8px' }}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap', marginBottom: '8px' }}>
         <h1 className="page-title-serif" style={{ margin: 0 }}>
           Add Destination
         </h1>
-        {saveStatus === 'saved' && (
-          <span className="saved-status" role="status">
-            Saved
-          </span>
-        )}
-        {saveStatus === 'error' && (
-          <button
-            type="button"
-            className="saved-status"
-            style={{ border: 'none', background: 'transparent', color: 'var(--accent)', cursor: 'pointer', fontWeight: 600 }}
-            onClick={() => void saveStopInsertion()}
-          >
-            Couldn’t save · Retry
-          </button>
-        )}
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+          <div className="dest-mode-switch" role="group" aria-label="Destination map mode">
+            <button
+              type="button"
+              className={`dest-mode-btn ${mapMode === 'vintage' ? 'dest-mode-btn--active' : ''}`}
+              onClick={() => setMapMode('vintage')}
+            >
+              Vintage Map
+            </button>
+            <button
+              type="button"
+              className={`dest-mode-btn ${mapMode === 'google' ? 'dest-mode-btn--active' : ''}`}
+              onClick={() => setMapMode('google')}
+            >
+              Google Maps
+            </button>
+          </div>
+          {saveStatus === 'saved' && (
+            <span className="saved-status" role="status">
+              Saved
+            </span>
+          )}
+          {saveStatus === 'error' && (
+            <button
+              type="button"
+              className="saved-status"
+              style={{ border: 'none', background: 'transparent', color: 'var(--accent)', cursor: 'pointer', fontWeight: 600 }}
+              onClick={() => void saveStopInsertion()}
+            >
+              Couldn’t save · Retry
+            </button>
+          )}
+        </div>
       </div>
 
       {showHint && (
         <div className="dest-hint-banner" role="status">
-          Tap a path to add a stop
+          {mapMode === 'google'
+            ? 'Click any route line on Google Maps to insert a stop'
+            : 'Tap a path to add a stop'}
         </div>
       )}
 
+      {mapMode === 'google' ? (
+        <div className="dest-google-map-wrap">
+          {googleMapError ? (
+            <div style={{ padding: '16px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+              <div style={{ fontSize: '13px', color: 'var(--ink-muted)' }}>
+                Google Maps JS API key is not configured for live map rendering. Choose a route segment below to add a destination:
+              </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                {orderedLocations.slice(0, -1).map((fromLoc, idx) => (
+                  <button
+                    key={`gseg-${fromLoc.id}`}
+                    type="button"
+                    className="secondary-btn"
+                    style={{ textAlign: 'left', fontSize: '13px' }}
+                    onClick={() => handleSelectSegment(idx)}
+                  >
+                    + Add between {fromLoc.name} &amp; {orderedLocations[idx + 1].name}
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : (
+            <div ref={googleMapContainerRef} className="dest-google-map-canvas" />
+          )}
+
+          {selectedSegment !== null && nodes[selectedSegment] && nodes[selectedSegment + 1] && (
+            <form
+              className="cloud-editor"
+              style={{ bottom: '12px', top: 'auto' }}
+              onSubmit={handleInsertSubmit}
+            >
+              <div className="cloud-editor-header">
+                <span className="cloud-editor-title">
+                  Between {nodes[selectedSegment].name} &amp; {nodes[selectedSegment + 1].name}
+                </span>
+                <button
+                  type="button"
+                  className="cloud-cancel-btn"
+                  aria-label="Cancel adding destination"
+                  onClick={() => setSelectedSegment(null)}
+                >
+                  <X size={15} />
+                </button>
+              </div>
+
+              <div className="cloud-editor-row">
+                <input
+                  ref={inputRef}
+                  type="text"
+                  className="field-input"
+                  placeholder="Destination name"
+                  value={stopDraft}
+                  onChange={(e) => setStopDraft(e.target.value)}
+                  aria-label="Destination name"
+                />
+                <button
+                  type="submit"
+                  className="cloud-confirm-btn"
+                  aria-label="Add destination"
+                  disabled={!stopDraft.trim()}
+                >
+                  <Check size={20} strokeWidth={2.6} />
+                </button>
+              </div>
+            </form>
+          )}
+        </div>
+      ) : (
       <div ref={scrollerRef} className="dest-map-scroller">
         <div className="dest-map-canvas" style={{ width: `${svgWidth}px`, height: `${svgHeight}px` }}>
           <svg
@@ -422,6 +713,7 @@ export function DestinationMapScreen({
           )}
         </div>
       </div>
+      )}
     </section>
   );
 }
