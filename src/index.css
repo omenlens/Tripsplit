@@ -252,19 +252,17 @@ button {
 
 .scenery-video {
   position: absolute;
-  inset: -2%;
-  width: 104%;
-  height: 104%;
+  inset: 0;
+  width: 100%;
+  height: 100%;
   object-fit: cover;
-  opacity: 0;
+  opacity: 0.56;
   filter: var(--scenery-filter);
-  transition: opacity 1200ms ease-in-out;
-  will-change: opacity, transform;
+  transition: opacity 300ms ease-in-out;
 }
 
 .scenery-video--active {
-  opacity: 0.28;
-  animation: kenBurnsDrift 16s ease-in-out infinite alternate;
+  opacity: 0.56;
 }
 
 .scenery-video--inactive {
@@ -276,7 +274,7 @@ button {
   content: '';
   position: absolute;
   inset: 0;
-  background-color: color-mix(in srgb, var(--bg-page) 52%, var(--scenery-overlay));
+  background-color: var(--scenery-overlay);
   pointer-events: none;
   z-index: 1;
 }
