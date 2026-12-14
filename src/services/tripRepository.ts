@@ -608,7 +608,7 @@ export const tripRepository = {
     };
 
     if (activeOnlineSupabase && activeOnlineUserId) {
-      const { error } = await activeOnlineSupabase.from('trip_todos').insert({
+      let { error } = await activeOnlineSupabase.from('trip_todos').insert({
         id: newItem.id,
         trip_id: tripId,
         text: newItem.text,
@@ -619,6 +619,17 @@ export const tripRepository = {
         payload: newItem,
         created_at: newItem.createdAt,
       });
+      if (error && /column|schema cache/i.test(error.message || '')) {
+        const fallbackRes = await activeOnlineSupabase.from('trip_todos').insert({
+          id: newItem.id,
+          trip_id: tripId,
+          text: newItem.text,
+          completed: newItem.completed,
+          created_by: activeOnlineUserId,
+          created_at: newItem.createdAt,
+        });
+        error = fallbackRes.error;
+      }
       if (error) {
         throw new Error(error.message || 'Could not add to-do item.');
       }
@@ -678,11 +689,19 @@ export const tripRepository = {
     });
 
     if (activeOnlineSupabase && updatedItem) {
-      const { error } = await activeOnlineSupabase
+      let { error } = await activeOnlineSupabase
         .from('trip_todos')
         .update({ text: cleanText, payload: updatedItem })
         .eq('id', todoId)
         .eq('trip_id', tripId);
+      if (error && /column|schema cache/i.test(error.message || '')) {
+        const fallbackRes = await activeOnlineSupabase
+          .from('trip_todos')
+          .update({ text: cleanText })
+          .eq('id', todoId)
+          .eq('trip_id', tripId);
+        error = fallbackRes.error;
+      }
       if (error) {
         throw new Error(error.message || 'Could not update to-do item.');
       }
@@ -720,11 +739,19 @@ export const tripRepository = {
     });
     if (activeOnlineSupabase && toggledItem) {
       const row = toggledItem as TripTodoItem;
-      const { error } = await activeOnlineSupabase
+      let { error } = await activeOnlineSupabase
         .from('trip_todos')
         .update({ completed: row.completed, payload: row })
         .eq('id', todoId)
         .eq('trip_id', tripId);
+      if (error && /column|schema cache/i.test(error.message || '')) {
+        const fallbackRes = await activeOnlineSupabase
+          .from('trip_todos')
+          .update({ completed: row.completed })
+          .eq('id', todoId)
+          .eq('trip_id', tripId);
+        error = fallbackRes.error;
+      }
       if (error) {
         throw new Error(error.message || 'Could not update to-do item.');
       }
