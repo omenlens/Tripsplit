@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { useAuth, useClerk, useUser } from '@clerk/react';
-import { Plus, Wrench } from 'lucide-react';
+import { AuthenticateWithRedirectCallback, useAuth, useClerk, useUser } from '@clerk/react';
+import { Plus } from 'lucide-react';
+import { ToolsIcon3D } from './components/Icons3D';
 import { AddActionScreen } from './components/AddActionScreen';
 import { AppHeader } from './components/AppHeader';
 import { BackgroundScenery } from './components/BackgroundScenery';
@@ -19,6 +20,11 @@ import { TodoScreen } from './components/TodoScreen';
 import { ToolsOverlay, ToolsScreen } from './components/ToolsScreen';
 import { TripCard } from './components/TripCard';
 import { TripMainScreen, type TripSubRouteKey } from './components/TripMainScreen';
+import {
+  ProfileHandleModal,
+  saveUsernameUpdatedAt,
+  UsernameSetupScreen,
+} from './components/UsernameHandleModal';
 import { WelcomeAuthScreen } from './components/WelcomeAuthScreen';
 import {
   fetchOnlineSnapshot,
@@ -58,6 +64,7 @@ type RouteState =
   | { view: 'my-trips' }
   | { view: 'add' }
   | { view: 'sound-audition' }
+  | { view: 'sso-callback' }
   | { view: 'join'; tripId: string }
   | { view: 'trip'; tripId: string }
   | { view: 'trip-feature'; tripId: string; feature: TripSubRouteKey };
@@ -66,6 +73,7 @@ function parseLocationRoute(): RouteState {
   const path = window.location.pathname.replace(/\/+$/, '') || '/';
   if (path === '/add') return { view: 'add' };
   if (path === '/sound-audition') return { view: 'sound-audition' };
+  if (path === '/sso-callback') return { view: 'sso-callback' };
   if (path.startsWith('/join/')) {
     const tripId = decodeURIComponent(path.slice('/join/'.length));
     if (tripId) return { view: 'join', tripId };
@@ -92,6 +100,10 @@ interface AppContentProps {
   isSignedIn: boolean;
   onlineUserId: string | null;
   onlineUsername: string | null;
+  needsUsernameSetup?: boolean;
+  suggestedHandle?: string | null;
+  unsafeMetadata?: Record<string, unknown> | null;
+  onUpdateHandle?: (cleanHandle: string) => Promise<{ ok: boolean; error?: string }>;
   getToken: (() => Promise<string | null>) | null;
   onSignOut?: () => void;
 }
@@ -112,6 +124,10 @@ export function AppContent({
   isSignedIn,
   onlineUserId,
   onlineUsername,
+  needsUsernameSetup = false,
+  suggestedHandle = null,
+  unsafeMetadata = null,
+  onUpdateHandle,
   getToken,
   onSignOut,
 }: AppContentProps) {
@@ -122,6 +138,7 @@ export function AppContent({
   const [bulletinScrollKey, setBulletinScrollKey] = useState(0);
   const [openAddExpenseOnSpending, setOpenAddExpenseOnSpending] = useState(false);
   const [toolsOpen, setToolsOpen] = useState(false);
+  const [profileHandleOpen, setProfileHandleOpen] = useState(false);
   const phoneShellRef = useRef<HTMLDivElement>(null);
   const tabScrollRef = useRef<Record<BottomTabKey, number>>({
     home: 0,
@@ -467,7 +484,7 @@ export function AppContent({
             aria-label="Open Tools menu"
             aria-expanded={toolsOpen}
           >
-            <Wrench size={15} />
+            <ToolsIcon3D size={17} />
             <span>Tools</span>
           </button>
         )}
@@ -479,6 +496,7 @@ export function AppContent({
             soundEnabled={soundEnabled}
             onToggleSound={toggleSound}
             username={onlineUsername ?? undefined}
+            onEditUsername={isSignedIn && onUpdateHandle ? () => setProfileHandleOpen(true) : undefined}
             onSignOut={isSignedIn ? onSignOut : undefined}
           />
         )}
@@ -499,7 +517,19 @@ export function AppContent({
           </div>
         )}
 
-        {route.view === 'sound-audition' ? (
+        {route.view === 'sso-callback' ? (
+          <div className="welcome-screen">
+            <div className="welcome-center-wrap">
+              <div className="welcome-box" style={{ textAlign: 'center' }}>
+                <div className="welcome-brand" style={{ fontSize: '24px' }}>Tripsplit</div>
+                <p className="welcome-tagline" style={{ marginBottom: '10px' }}>
+                  Completing Google sign-in…
+                </p>
+                <AuthenticateWithRedirectCallback />
+              </div>
+            </div>
+          </div>
+        ) : route.view === 'sound-audition' ? (
           <SoundAuditionPage
             onBack={() =>
               navigateTo('/', {
@@ -516,6 +546,12 @@ export function AppContent({
             new URLSearchParams(window.location.search).has('local')
           ) ? (
           <WelcomeAuthScreen clerkConfigured={clerkConfigured} />
+        ) : isSignedIn && needsUsernameSetup && onUpdateHandle ? (
+          <UsernameSetupScreen
+            suggestedName={suggestedHandle}
+            onSaveHandle={onUpdateHandle}
+            onSignOut={onSignOut}
+          />
         ) : null}
 
         {route.view === 'my-trips' && (
@@ -995,6 +1031,15 @@ export function AppContent({
             </div>
           );
         })()}
+        {profileHandleOpen && onlineUserId && onlineUsername && onUpdateHandle && (
+          <ProfileHandleModal
+            userId={onlineUserId}
+            currentUsername={onlineUsername}
+            unsafeMetadata={unsafeMetadata}
+            onSaveHandle={onUpdateHandle}
+            onClose={() => setProfileHandleOpen(false)}
+          />
+        )}
       </div>
     </div>
   );
@@ -1005,6 +1050,36 @@ function ClerkAppBridge() {
   const { user } = useUser();
   const { signOut } = useClerk();
 
+  async function handleUpdateHandle(cleanHandle: string): Promise<{ ok: boolean; error?: string }> {
+    if (!user) return { ok: false, error: 'Not signed in.' };
+    const nowIso = new Date().toISOString();
+    try {
+      await user.update({
+        username: cleanHandle,
+        unsafeMetadata: {
+          ...(user.unsafeMetadata ?? {}),
+          usernameSetAt: nowIso,
+        },
+      });
+      saveUsernameUpdatedAt(user.id, nowIso);
+      if (hasSupabaseConfig()) {
+        const sb = createClerkSupabaseClient(() => getToken({ template: 'supabase' }));
+        if (sb) {
+          await syncUserProfile(sb, user.id, cleanHandle);
+        }
+      }
+      return { ok: true };
+    } catch (err: unknown) {
+      const obj = err as { errors?: Array<{ longMessage?: string; message?: string }>; message?: string } | null;
+      const msg =
+        obj?.errors?.[0]?.longMessage ||
+        obj?.errors?.[0]?.message ||
+        obj?.message ||
+        'Could not update username handle. It may already be taken.';
+      return { ok: false, error: msg };
+    }
+  }
+
   return (
     <AppContent
       clerkConfigured
@@ -1012,6 +1087,12 @@ function ClerkAppBridge() {
       isSignedIn={Boolean(isSignedIn && user)}
       onlineUserId={user?.id ?? null}
       onlineUsername={user?.username ?? user?.firstName ?? user?.id ?? null}
+      needsUsernameSetup={Boolean(isSignedIn && user && !user.username)}
+      suggestedHandle={
+        user?.firstName ?? user?.primaryEmailAddress?.emailAddress?.split('@')[0] ?? null
+      }
+      unsafeMetadata={(user?.unsafeMetadata as Record<string, unknown> | undefined) ?? null}
+      onUpdateHandle={handleUpdateHandle}
       getToken={getToken}
       onSignOut={() => void signOut({ redirectUrl: '/' })}
     />

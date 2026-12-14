@@ -1,6 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
-import { Check, Palette } from 'lucide-react';
+import { Check, Film, Palette } from 'lucide-react';
 import type { ThemeMode } from '../types/trip';
+import {
+  BG_VIDEO_CHANGE_EVENT,
+  getBackgroundVideoEnabled,
+  setBackgroundVideoEnabled,
+} from '../utils/backgroundPref';
 
 export interface ThemeOption {
   id: ThemeMode;
@@ -43,7 +48,14 @@ interface ThemePickerButtonProps {
 
 export function ThemePickerButton({ theme, onSelectTheme }: ThemePickerButtonProps) {
   const [open, setOpen] = useState(false);
+  const [bgVideoEnabled, setBgVideoEnabled] = useState(() => getBackgroundVideoEnabled());
   const wrapRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const onBgChange = () => setBgVideoEnabled(getBackgroundVideoEnabled());
+    window.addEventListener(BG_VIDEO_CHANGE_EVENT, onBgChange);
+    return () => window.removeEventListener(BG_VIDEO_CHANGE_EVENT, onBgChange);
+  }, []);
 
   useEffect(() => {
     if (!open) return;
@@ -112,6 +124,51 @@ export function ThemePickerButton({ theme, onSelectTheme }: ThemePickerButtonPro
               </button>
             );
           })}
+
+          <div
+            style={{
+              marginTop: '6px',
+              paddingTop: '6px',
+              borderTop: '1px solid var(--border-warm)',
+            }}
+          >
+            <button
+              type="button"
+              role="menuitemcheckbox"
+              aria-checked={bgVideoEnabled}
+              className="theme-picker-item"
+              onClick={() => {
+                const next = !bgVideoEnabled;
+                setBgVideoEnabled(next);
+                setBackgroundVideoEnabled(next);
+              }}
+            >
+              <span
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '7px',
+                  minWidth: 0,
+                  flex: 1,
+                }}
+              >
+                <Film size={14} color="var(--ink-muted)" />
+                <span className="theme-picker-name">Background video</span>
+              </span>
+              <span
+                style={{
+                  fontSize: '11px',
+                  fontWeight: 700,
+                  padding: '2px 7px',
+                  borderRadius: '999px',
+                  background: bgVideoEnabled ? 'var(--accent)' : 'var(--bg-parchment)',
+                  color: bgVideoEnabled ? 'var(--accent-contrast)' : 'var(--ink-muted)',
+                }}
+              >
+                {bgVideoEnabled ? 'On' : 'Off'}
+              </span>
+            </button>
+          </div>
         </div>
       )}
     </div>

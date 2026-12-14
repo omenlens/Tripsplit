@@ -1,22 +1,32 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useSignIn, useSignUp } from '@clerk/react';
-import { ArrowLeft, Eye, EyeOff, Wand2 } from 'lucide-react';
-
-function generateSuggestedPassword(): string {
-  const upper = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
-  const lower = 'abcdefghijkmnopqrstuvwxyz';
-  const digits = '23456789';
-  const symbols = '!@#$%&*';
-  const all = upper + lower + digits + symbols;
-  const pick = (pool: string) => pool[Math.floor(Math.random() * pool.length)];
-  const chars = [pick(upper), pick(lower), pick(digits), pick(symbols)];
-  while (chars.length < 16) {
-    chars.push(pick(all));
-  }
-  return chars.sort(() => Math.random() - 0.5).join('');
-}
+import { ArrowLeft, Eye, EyeOff } from 'lucide-react';
+import { BG_VIDEO_CHANGE_EVENT, getBackgroundVideoEnabled } from '../utils/backgroundPref';
 
 type AuthMode = 'choice' | 'signup' | 'login';
+
+function GoogleMark() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" style={{ flexShrink: 0 }}>
+      <path
+        fill="#4285F4"
+        d="M23.49 12.27c0-.79-.07-1.54-.2-2.27H12v4.3h6.45c-.28 1.48-1.12 2.74-2.38 3.58v2.98h3.85c2.25-2.07 3.57-5.13 3.57-8.59z"
+      />
+      <path
+        fill="#34A853"
+        d="M12 24c3.24 0 5.95-1.07 7.94-2.91l-3.85-2.98c-1.07.72-2.44 1.15-4.09 1.15-3.15 0-5.82-2.13-6.77-4.99H1.25v3.07C3.23 21.27 7.3 24 12 24z"
+      />
+      <path
+        fill="#FBBC05"
+        d="M5.23 14.27A7.2 7.2 0 0 1 4.85 12c0-.79.14-1.56.38-2.27V6.66H1.25A11.98 11.98 0 0 0 0 12c0 1.93.46 3.76 1.25 5.34l3.98-3.07z"
+      />
+      <path
+        fill="#EA4335"
+        d="M12 4.74c1.76 0 3.34.61 4.58 1.8l3.44-3.44C17.95 1.19 15.24 0 12 0 7.3 0 3.23 2.73 1.25 6.66l3.98 3.07c.95-2.86 3.62-4.99 6.77-4.99z"
+      />
+    </svg>
+  );
+}
 
 interface ClerkAuthBoxProps {
   mode: AuthMode;
@@ -39,7 +49,11 @@ function formatClerkAuthError(err: unknown, fallback: string): string {
       'Password has been found in an online data breach. Please choose a different password.'
     );
   }
-  return first?.longMessage || first?.message || fallback;
+  const rawMsg = first?.longMessage || first?.message || fallback;
+  if (rawMsg.includes('oauth_google') && rawMsg.includes('strategy')) {
+    return 'Google sign-in is not enabled in your Clerk Dashboard yet. Turn on Google under User & authentication → Social connections (SSO).';
+  }
+  return rawMsg;
 }
 
 function ClerkAuthForms({ mode, onBack }: ClerkAuthBoxProps) {
@@ -61,6 +75,46 @@ function ClerkAuthForms({ mode, onBack }: ClerkAuthBoxProps) {
     localSubmitting ||
     signInFetchStatus === 'fetching' ||
     signUpFetchStatus === 'fetching';
+
+  async function handleGoogleOAuth() {
+    setError('');
+    setLocalSubmitting(true);
+    try {
+      const origin = window.location.origin;
+      if (mode === 'signup') {
+        if (!signUp) {
+          setError('Authentication is still loading. Please try again in a moment.');
+          return;
+        }
+        const { error: ssoErr } = await signUp.sso({
+          strategy: 'oauth_google',
+          redirectUrl: `${origin}/`,
+          redirectCallbackUrl: `${origin}/sso-callback`,
+        });
+        if (ssoErr) {
+          setError(formatClerkAuthError(ssoErr, 'Could not start Google sign-up.'));
+        }
+        return;
+      }
+
+      if (!signIn) {
+        setError('Authentication is still loading. Please try again in a moment.');
+        return;
+      }
+      const { error: ssoErr } = await signIn.sso({
+        strategy: 'oauth_google',
+        redirectUrl: `${origin}/`,
+        redirectCallbackUrl: `${origin}/sso-callback`,
+      });
+      if (ssoErr) {
+        setError(formatClerkAuthError(ssoErr, 'Could not start Google sign-in.'));
+      }
+    } catch (err: unknown) {
+      setError(formatClerkAuthError(err, 'Google sign-in failed. Please try again.'));
+    } finally {
+      setLocalSubmitting(false);
+    }
+  }
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
@@ -151,9 +205,59 @@ function ClerkAuthForms({ mode, onBack }: ClerkAuthBoxProps) {
           <span>Back</span>
         </button>
         <h2 className="welcome-form-title">
-          {mode === 'signup' ? 'Create account' : 'Log in'}
+          {mode === 'signup' ? 'Sign up with Google' : 'Log in'}
         </h2>
       </div>
+
+      <button
+        type="button"
+        className="secondary-btn"
+        style={{
+          width: '100%',
+          display: 'inline-flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          gap: '8px',
+          marginBottom: mode === 'signup' ? '10px' : '12px',
+          background: '#ffffff',
+          color: '#1f1f1f',
+          border: '1.5px solid rgba(45, 36, 31, 0.22)',
+          fontWeight: 700,
+        }}
+        disabled={submitting}
+        onClick={() => void handleGoogleOAuth()}
+      >
+        <GoogleMark />
+        <span>{submitting ? 'Connecting to Google…' : 'Continue with Google'}</span>
+      </button>
+
+      {mode === 'signup' ? (
+        <>
+          <p className="field-hint" style={{ margin: '0 0 8px', textAlign: 'center' }}>
+            1 profile per Google account. After signing in, you’ll choose your @username handle (min 4 characters).
+          </p>
+          {error && (
+            <div className="field-error" role="alert" style={{ marginBottom: '8px' }}>
+              {error}
+            </div>
+          )}
+        </>
+      ) : (
+        <>
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '8px',
+              margin: '4px 0 12px',
+              fontSize: '11.5px',
+              color: 'var(--ink-muted)',
+            }}
+          >
+            <span style={{ flex: 1, height: '1px', background: 'var(--border-warm)' }} />
+            <span>or use username &amp; password</span>
+            <span style={{ flex: 1, height: '1px', background: 'var(--border-warm)' }} />
+          </div>
 
       <div className="field-group">
         <label className="field-label" htmlFor="auth-username">
@@ -187,30 +291,14 @@ function ClerkAuthForms({ mode, onBack }: ClerkAuthBoxProps) {
           }}
         >
           <label className="field-label" htmlFor="auth-password" style={{ marginBottom: 0 }}>
-            Password <span style={{ fontWeight: 400, color: 'var(--ink-muted)' }}>(minimum 15 characters)</span>
+            Password
           </label>
-          {mode === 'signup' && (
-            <button
-              type="button"
-              className="welcome-back-btn"
-              style={{ fontSize: '12px', color: 'var(--route)', padding: '2px 4px' }}
-              disabled={submitting}
-              onClick={() => {
-                setPassword(generateSuggestedPassword());
-                setShowPassword(true);
-                if (error) setError('');
-              }}
-            >
-              <Wand2 size={12} />
-              <span>Suggest password</span>
-            </button>
-          )}
         </div>
         <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
           <input
             id="auth-password"
             type={showPassword ? 'text' : 'password'}
-            autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
+            autoComplete="current-password"
             className="field-input"
             placeholder="Enter your password"
             style={{ paddingRight: '40px' }}
@@ -248,14 +336,10 @@ function ClerkAuthForms({ mode, onBack }: ClerkAuthBoxProps) {
       )}
 
       <button type="submit" className="primary-btn" disabled={submitting}>
-        {submitting
-          ? mode === 'signup'
-            ? 'Creating account…'
-            : 'Logging in…'
-          : mode === 'signup'
-            ? 'Sign up'
-            : 'Log in'}
+        {submitting ? 'Logging in…' : 'Log in'}
       </button>
+        </>
+      )}
     </form>
   );
 }
@@ -266,6 +350,7 @@ interface WelcomeAuthScreenProps {
 
 export function WelcomeAuthScreen({ clerkConfigured }: WelcomeAuthScreenProps) {
   const [mode, setMode] = useState<AuthMode>('choice');
+  const [bgVideoEnabled, setBgVideoEnabled] = useState(() => getBackgroundVideoEnabled());
   const [useStillFrame, setUseStillFrame] = useState<boolean>(() => {
     if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
       return false;
@@ -283,18 +368,26 @@ export function WelcomeAuthScreen({ clerkConfigured }: WelcomeAuthScreenProps) {
   }, []);
 
   useEffect(() => {
-    if (useStillFrame || !videoRef.current) return;
+    const onBgChange = () => setBgVideoEnabled(getBackgroundVideoEnabled());
+    window.addEventListener(BG_VIDEO_CHANGE_EVENT, onBgChange);
+    return () => window.removeEventListener(BG_VIDEO_CHANGE_EVENT, onBgChange);
+  }, []);
+
+  useEffect(() => {
+    if (!bgVideoEnabled || useStillFrame || !videoRef.current) return;
     const playPromise = videoRef.current.play();
     if (playPromise && typeof playPromise.catch === 'function') {
       playPromise.catch(() => {
         setUseStillFrame(true);
       });
     }
-  }, [useStillFrame]);
+  }, [bgVideoEnabled, useStillFrame]);
 
   return (
     <div className="welcome-screen">
-      {useStillFrame ? (
+      {!bgVideoEnabled ? (
+        <div className="welcome-media welcome-media--plain" aria-hidden="true" />
+      ) : useStillFrame ? (
         <img
           src="/scenes/map-parchment.jpg"
           alt=""
@@ -330,7 +423,7 @@ export function WelcomeAuthScreen({ clerkConfigured }: WelcomeAuthScreenProps) {
                   style={{ marginTop: 0 }}
                   onClick={() => setMode('signup')}
                 >
-                  Sign up
+                  Sign up with Google
                 </button>
                 <button
                   type="button"

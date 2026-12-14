@@ -1,9 +1,10 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   ArrowLeft,
   Check,
   ChevronRight,
   Copy,
+  Film,
   Link2,
   ListChecks,
   Lock,
@@ -20,6 +21,11 @@ import {
 import { tripRepository } from '../services/tripRepository';
 import type { ThemeMode, Trip } from '../types/trip';
 import { getSoundVolume, playSoundEvent, setSoundVolume } from '../utils/soundEffects';
+import {
+  BG_VIDEO_CHANGE_EVENT,
+  getBackgroundVideoEnabled,
+  setBackgroundVideoEnabled,
+} from '../utils/backgroundPref';
 import { THEME_OPTIONS } from './ThemePickerButton';
 import type { TripSubRouteKey } from './TripMainScreen';
 
@@ -103,6 +109,13 @@ export function ToolsOverlay({
   const [endConfirmOpen, setEndConfirmOpen] = useState(false);
   const [restartBusy, setRestartBusy] = useState(false);
   const [volume, setVolume] = useState(() => Math.round(getSoundVolume() * 100));
+  const [bgVideoEnabled, setBgVideoEnabled] = useState(() => getBackgroundVideoEnabled());
+
+  useEffect(() => {
+    const onBgChange = () => setBgVideoEnabled(getBackgroundVideoEnabled());
+    window.addEventListener(BG_VIDEO_CHANGE_EVENT, onBgChange);
+    return () => window.removeEventListener(BG_VIDEO_CHANGE_EVENT, onBgChange);
+  }, []);
   const [closeError, setCloseError] = useState('');
 
   const viewerId = tripRepository.getCurrentViewerId();
@@ -420,6 +433,37 @@ export function ToolsOverlay({
                     Open Sound Audition
                   </a>
                 </div>
+              </div>
+            </div>
+
+            <div className="form-card" style={{ padding: '12px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px' }}>
+                <div>
+                  <div style={{ fontWeight: 700, fontSize: '14.5px' }}>Background video</div>
+                  <div style={{ fontSize: '12px', color: 'var(--ink-muted)' }}>
+                    {bgVideoEnabled
+                      ? 'Animated travel paper video running'
+                      : 'Plain color-graded background'}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  className="back-btn"
+                  aria-pressed={bgVideoEnabled}
+                  onClick={() => {
+                    const next = !bgVideoEnabled;
+                    setBgVideoEnabled(next);
+                    setBackgroundVideoEnabled(next);
+                  }}
+                  style={
+                    bgVideoEnabled
+                      ? { background: 'var(--accent)', color: 'var(--accent-contrast)', borderColor: 'var(--accent)' }
+                      : undefined
+                  }
+                >
+                  <Film size={15} />
+                  <span>{bgVideoEnabled ? 'On' : 'Off'}</span>
+                </button>
               </div>
             </div>
 

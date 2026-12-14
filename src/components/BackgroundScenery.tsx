@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Pause, Play } from 'lucide-react';
+import { BG_VIDEO_CHANGE_EVENT, getBackgroundVideoEnabled } from '../utils/backgroundPref';
 
 interface BackgroundSceneryProps {
   variant: 'empty' | 'header' | 'full';
@@ -11,6 +12,7 @@ export function BackgroundScenery({
   showPauseControl = true,
 }: BackgroundSceneryProps) {
   const videoRef = useRef<HTMLVideoElement>(null);
+  const [bgVideoEnabled, setBgVideoEnabled] = useState(() => getBackgroundVideoEnabled());
   const [isPaused, setIsPaused] = useState(false);
   const [videoFailed, setVideoFailed] = useState(false);
   const [prefersReducedMotion, setPrefersReducedMotion] = useState(() => {
@@ -27,16 +29,26 @@ export function BackgroundScenery({
   }, []);
 
   useEffect(() => {
+    const onBgChange = () => setBgVideoEnabled(getBackgroundVideoEnabled());
+    window.addEventListener(BG_VIDEO_CHANGE_EVENT, onBgChange);
+    return () => window.removeEventListener(BG_VIDEO_CHANGE_EVENT, onBgChange);
+  }, []);
+
+  useEffect(() => {
     const vid = videoRef.current;
     if (!vid) return;
-    if (isPaused || prefersReducedMotion) {
+    if (!bgVideoEnabled || isPaused || prefersReducedMotion) {
       vid.pause();
     } else {
       vid.play().catch(() => {
         // Autoplay might be restricted; fallback poster remains visible
       });
     }
-  }, [isPaused, prefersReducedMotion]);
+  }, [bgVideoEnabled, isPaused, prefersReducedMotion]);
+
+  if (!bgVideoEnabled) {
+    return <div className="scenery-layer scenery-layer--plain" aria-hidden="true" />;
+  }
 
   const layerClass =
     variant === 'empty'

@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react';
-import { ArrowLeft, Calendar, Check, Copy, Link2, Lock, MapPin, Megaphone, Pencil, Plus, RotateCcw, Users } from 'lucide-react';
+import { ArrowLeft, Check, Copy, Link2, Lock, MapPin, Megaphone, Pencil, Plus, RotateCcw, Users } from 'lucide-react';
+import { CalendarIcon3D } from './Icons3D';
 import { tripRepository } from '../services/tripRepository';
 import type { Trip } from '../types/trip';
 import { formatJoinedDateTime } from '../utils/dateTime';
@@ -236,13 +237,13 @@ export function TripMainScreen({
             aria-label="Edit trip start and end dates"
             title="Edit trip start and end dates (Admin only)"
           >
-            <Calendar size={14} />
+            <CalendarIcon3D size={16} />
             <span>{dateLabel}</span>
             <Pencil size={12} style={{ opacity: 0.75 }} />
           </button>
         ) : (
           <div className="home-dates-line">
-            <Calendar size={14} />
+            <CalendarIcon3D size={16} />
             <span>{dateLabel}</span>
             {trip.status === 'completed' && (
               <span className="status-pill status-pill--completed" style={{ fontSize: '11px', marginLeft: '4px' }}>
@@ -478,7 +479,7 @@ export function TripMainScreen({
           <div className="home-next-stop-label">Next stop</div>
           <div className="home-next-stop-title">{nextStopName}</div>
           <div className="home-next-stop-sub">
-            <Calendar size={12} />
+            <CalendarIcon3D size={14} />
             <span>{nextStopSub}</span>
           </div>
         </div>

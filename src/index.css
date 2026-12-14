@@ -3779,6 +3779,16 @@ button {
   pointer-events: none;
 }
 
+.scenery-layer--plain,
+.welcome-media--plain {
+  opacity: 1 !important;
+  filter: none !important;
+  background:
+    radial-gradient(circle at 18% 15%, color-mix(in srgb, var(--accent) 13%, transparent) 0%, transparent 52%),
+    radial-gradient(circle at 84% 82%, color-mix(in srgb, var(--nav-bg) 16%, transparent) 0%, transparent 56%),
+    linear-gradient(165deg, var(--bg-page) 0%, color-mix(in srgb, var(--bg-parchment) 58%, var(--bg-page)) 55%, var(--bg-page) 100%);
+}
+
 .welcome-center-wrap {
   position: relative;
   z-index: 2;
@@ -3800,6 +3810,15 @@ button {
   padding: 26px 22px;
   box-shadow: 0 20px 50px rgba(45, 36, 31, 0.18);
   border: 1px solid rgba(45, 36, 31, 0.08);
+}
+
+.welcome-box .field-label,
+.welcome-box .welcome-form-title {
+  color: #2d241f;
+}
+
+.welcome-box .field-hint {
+  color: #6b5647;
 }
 
 .welcome-fade {

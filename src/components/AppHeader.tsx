@@ -9,6 +9,7 @@ interface AppHeaderProps {
   soundEnabled?: boolean;
   onToggleSound?: () => void;
   username?: string;
+  onEditUsername?: () => void;
   onSignOut?: () => void;
 }
 
@@ -18,6 +19,7 @@ export function AppHeader({
   soundEnabled = true,
   onToggleSound,
   username,
+  onEditUsername,
   onSignOut,
 }: AppHeaderProps) {
   const displayUsername = (username || CURRENT_USER.username).replace(/^@+/, '');
@@ -70,12 +72,28 @@ export function AppHeader({
 
         <ThemePickerButton theme={theme} onSelectTheme={onSelectTheme} />
 
-        <div className="user-pill" aria-label={`Signed in as @${displayUsername}`}>
-          <span className="user-avatar" aria-hidden="true">
-            {initial}
-          </span>
-          <span>@{displayUsername}</span>
-        </div>
+        {onEditUsername ? (
+          <button
+            type="button"
+            className="user-pill"
+            onClick={onEditUsername}
+            aria-label={`Profile handle @${displayUsername} (click to view or change)`}
+            title="Profile handle (can change once every 7 weeks)"
+            style={{ cursor: 'pointer' }}
+          >
+            <span className="user-avatar" aria-hidden="true">
+              {initial}
+            </span>
+            <span>@{displayUsername}</span>
+          </button>
+        ) : (
+          <div className="user-pill" aria-label={`Signed in as @${displayUsername}`}>
+            <span className="user-avatar" aria-hidden="true">
+              {initial}
+            </span>
+            <span>@{displayUsername}</span>
+          </div>
+        )}
 
         {onSignOut && (
           <button
