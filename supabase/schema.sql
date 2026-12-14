@@ -714,6 +714,19 @@ alter publication supabase_realtime add table public.trip_settlements;
 alter publication supabase_realtime add table public.trip_notices;
 alter publication supabase_realtime add table public.trip_todos;
 
+-- 7. Memories Storage bucket (1 GB free tier)
+insert into storage.buckets (id, name, public)
+values ('trip-memories', 'trip-memories', true)
+on conflict (id) do nothing;
+
+drop policy if exists "trip_memories_select" on storage.objects;
+create policy "trip_memories_select" on storage.objects
+  for select using (bucket_id = 'trip-memories');
+
+drop policy if exists "trip_memories_insert" on storage.objects;
+create policy "trip_memories_insert" on storage.objects
+  for insert to authenticated with check (bucket_id = 'trip-memories');
+
 notify pgrst, 'reload schema';
 
 commit;

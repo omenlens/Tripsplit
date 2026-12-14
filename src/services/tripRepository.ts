@@ -2362,6 +2362,30 @@ export const tripRepository = {
       createdAt: new Date().toISOString(),
     };
 
+    // Upload media to Supabase Storage ('trip-memories' bucket) when online so
+    // large photos/videos don't fill browser localStorage; fall back gracefully if unavailable.
+    if (activeOnlineSupabase && input.dataUrl.startsWith('data:')) {
+      try {
+        const res = await fetch(input.dataUrl);
+        const blob = await res.blob();
+        const safeName = input.fileName.replace(/[^a-zA-Z0-9._-]/g, '_');
+        const path = `${tripId}/${newMemory.id}-${safeName}`;
+        const { error: upErr } = await activeOnlineSupabase.storage
+          .from('trip-memories')
+          .upload(path, blob, { contentType: input.mimeType, upsert: true });
+        if (!upErr) {
+          const { data: pub } = activeOnlineSupabase.storage
+            .from('trip-memories')
+            .getPublicUrl(path);
+          if (pub?.publicUrl) {
+            newMemory.dataUrl = pub.publicUrl;
+          }
+        }
+      } catch {
+        // Fall back to inline dataUrl if storage bucket is not configured
+      }
+    }
+
     if (newMemory.shareScope !== 'personal') {
       await this.publishNotice(
         tripId,
