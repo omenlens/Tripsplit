@@ -151,3 +151,67 @@ export function CalendarIcon3D({ size = 16 }: { size?: number }) {
     </svg>
   );
 }
+
+export function MemoriesIcon3D({ size = 24 }: { size?: number }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 32 32"
+      fill="none"
+      xmlns="http://www.w3.org/2000/svg"
+      aria-hidden="true"
+      style={{ filter: 'drop-shadow(0 1.5px 2px rgba(24, 14, 8, 0.32))', flexShrink: 0 }}
+    >
+      <defs>
+        <linearGradient id="m3d-body" x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stopColor="#EA580C" />
+          <stop offset="55%" stopColor="#B94D23" />
+          <stop offset="100%" stopColor="#7C2D12" />
+        </linearGradient>
+        <linearGradient id="m3d-top" x1="0%" y1="0%" x2="0%" y2="100%">
+          <stop offset="0%" stopColor="#F8FAFC" />
+          <stop offset="65%" stopColor="#CBD5E1" />
+          <stop offset="100%" stopColor="#94A3B8" />
+        </linearGradient>
+        <radialGradient id="m3d-lens" cx="35%" cy="32%" r="68%">
+          <stop offset="0%" stopColor="#60A5FA" />
+          <stop offset="45%" stopColor="#1E3A8A" />
+          <stop offset="100%" stopColor="#0F172A" />
+        </radialGradient>
+        <linearGradient id="m3d-brass" x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stopColor="#FEF08A" />
+          <stop offset="100%" stopColor="#D97706" />
+        </linearGradient>
+      </defs>
+
+      {/* Shutter button & top viewfinder hump */}
+      <rect x="6.5" y="5.5" width="3.6" height="2.4" rx="1" fill="url(#m3d-brass)" stroke="#78350F" strokeWidth="0.6" />
+      <path d="M11 8 L13 5.5 H19 L21 8 Z" fill="url(#m3d-top)" stroke="#475569" strokeWidth="0.8" />
+
+      {/* Camera silver top plate */}
+      <rect x="3.5" y="7.5" width="25" height="6" rx="2.8" fill="url(#m3d-top)" stroke="#475569" strokeWidth="0.9" />
+
+      {/* Terracotta leather camera body */}
+      <rect x="3.5" y="11" width="25" height="15" rx="3.4" fill="url(#m3d-body)" stroke="#431407" strokeWidth="1" />
+
+      {/* Flash window */}
+      <rect x="21.5" y="9" width="4.2" height="2.6" rx="0.9" fill="#FEF9C3" stroke="#94A3B8" strokeWidth="0.6" />
+
+      {/* Outer metallic lens ring */}
+      <circle cx="16" cy="18.2" r="6.6" fill="url(#m3d-top)" stroke="#334155" strokeWidth="1" />
+      {/* Inner dark lens barrel */}
+      <circle cx="16" cy="18.2" r="4.8" fill="url(#m3d-lens)" stroke="#1E293B" strokeWidth="0.8" />
+      {/* Glossy lens reflection */}
+      <ellipse
+        cx="14.2"
+        cy="16.4"
+        rx="1.8"
+        ry="1.1"
+        transform="rotate(-30 14.2 16.4)"
+        fill="rgba(255, 255, 255, 0.72)"
+      />
+      <circle cx="17.8" cy="19.8" r="0.7" fill="rgba(147, 197, 253, 0.65)" />
+    </svg>
+  );
+}

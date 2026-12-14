@@ -16,6 +16,7 @@ import type {
   TripCrewHistoryEvent,
   TripCrewMember,
   TripExpense,
+  TripMemoryItem,
   TripNotice,
   TripSettlementPayment,
   TripStop,
@@ -31,6 +32,7 @@ const STORAGE_KEYS = {
   privateNotes: 'tripsplit.v1.private_notes',
   todos: 'tripsplit.v1.todos',
   notices: 'tripsplit.v1.notices',
+  memories: 'tripsplit.v1.memories',
   crew: 'tripsplit.v1.crew',
   crewHistory: 'tripsplit.v1.crew_history',
   expenses: 'tripsplit.v1.expenses',
@@ -791,6 +793,8 @@ export const tripRepository = {
       .filter((n) => {
         if (n.tripId !== tripId) return false;
         if (n.body.startsWith('__TRIPSPLIT_RESTART__:')) return false;
+        if (n.body.startsWith('__TRIPSPLIT_MEMORY__:')) return false;
+        if (n.body.startsWith('__TRIPSPLIT_MEMORY_RESP__:')) return false;
         if (leftMs !== null && new Date(n.createdAt).getTime() > leftMs) return false;
         return true;
       })
@@ -2201,5 +2205,227 @@ export const tripRepository = {
       consentedUserIds: state.consentedUserIds,
     });
     await this.publishNotice(tripId, `__TRIPSPLIT_RESTART__:${cancelledPayload}`, actorViewerId);
+  },
+
+  // Trip Memories: destination-segregated photos & videos with My / Crew / Specific + Accept Offer flow
+  getAllTripMemoriesRaw(tripId: string): TripMemoryItem[] {
+    const local = safeReadJson<TripMemoryItem[]>(STORAGE_KEYS.memories, []).filter(
+      (m) => m.tripId === tripId
+    );
+    const byId = new Map<string, TripMemoryItem>();
+    for (const item of local) {
+      byId.set(item.id, {
+        ...item,
+        acceptedUserIds: Array.isArray(item.acceptedUserIds) ? [...item.acceptedUserIds] : [],
+        declinedUserIds: Array.isArray(item.declinedUserIds) ? [...item.declinedUserIds] : [],
+      });
+    }
+
+    const allNotices = safeReadJson<TripNotice[]>(STORAGE_KEYS.notices, []).filter(
+      (n) => n.tripId === tripId
+    );
+    const leftAt = this.getViewerLeftAt(tripId);
+    const leftMs = leftAt ? new Date(leftAt).getTime() : null;
+
+    for (const n of allNotices) {
+      if (leftMs !== null && new Date(n.createdAt).getTime() > leftMs) continue;
+      if (n.body.startsWith('__TRIPSPLIT_MEMORY__:')) {
+        try {
+          const parsed = JSON.parse(n.body.slice('__TRIPSPLIT_MEMORY__:'.length)) as TripMemoryItem;
+          if (parsed?.id && !byId.has(parsed.id)) {
+            byId.set(parsed.id, {
+              ...parsed,
+              acceptedUserIds: Array.isArray(parsed.acceptedUserIds) ? [...parsed.acceptedUserIds] : [],
+              declinedUserIds: Array.isArray(parsed.declinedUserIds) ? [...parsed.declinedUserIds] : [],
+            });
+          }
+        } catch {
+          // Ignore malformed memory notice
+        }
+      }
+    }
+
+    for (const n of allNotices) {
+      if (n.body.startsWith('__TRIPSPLIT_MEMORY_RESP__:')) {
+        try {
+          const resp = JSON.parse(
+            n.body.slice('__TRIPSPLIT_MEMORY_RESP__:'.length)
+          ) as { memoryId?: string; userId?: string; decision?: 'accepted' | 'declined' };
+          if (resp.memoryId && resp.userId && byId.has(resp.memoryId)) {
+            const target = byId.get(resp.memoryId)!;
+            const uidLower = resp.userId.toLowerCase();
+            if (resp.decision === 'accepted') {
+              if (!target.acceptedUserIds.some((id) => id.toLowerCase() === uidLower)) {
+                target.acceptedUserIds.push(resp.userId);
+              }
+              target.declinedUserIds = target.declinedUserIds.filter(
+                (id) => id.toLowerCase() !== uidLower
+              );
+            } else if (resp.decision === 'declined') {
+              if (!target.declinedUserIds.some((id) => id.toLowerCase() === uidLower)) {
+                target.declinedUserIds.push(resp.userId);
+              }
+            }
+          }
+        } catch {
+          // Ignore malformed response notice
+        }
+      }
+    }
+
+    return Array.from(byId.values()).sort(
+      (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+    );
+  },
+
+  isViewerTargetedByMemory(
+    item: TripMemoryItem,
+    viewerId: string,
+    crew: TripCrewMember[]
+  ): boolean {
+    const vLower = viewerId.toLowerCase();
+    if (item.senderUserId.toLowerCase() === vLower) return false;
+    if (item.shareScope === 'personal') return false;
+    if (item.shareScope === 'everyone') return true;
+    const myMember = this.findCrewMemberForViewer(crew, viewerId);
+    if (!myMember) return false;
+    return (item.targetMemberIds ?? []).includes(myMember.id);
+  },
+
+  getPendingMemoryOffers(
+    tripId: string,
+    viewerId: string = tripRepository.getCurrentViewerId()
+  ): TripMemoryItem[] {
+    if (this.getViewerLeftAt(tripId, viewerId)) return [];
+    const crew = this.getCrew(tripId);
+    const vLower = viewerId.toLowerCase();
+    return this.getAllTripMemoriesRaw(tripId).filter((item) => {
+      if (!this.isViewerTargetedByMemory(item, viewerId, crew)) return false;
+      const accepted = item.acceptedUserIds.some((id) => id.toLowerCase() === vLower);
+      const declined = item.declinedUserIds.some((id) => id.toLowerCase() === vLower);
+      return !accepted && !declined;
+    });
+  },
+
+  getVisibleMemories(
+    tripId: string,
+    viewerId: string = tripRepository.getCurrentViewerId()
+  ): TripMemoryItem[] {
+    const crew = this.getCrew(tripId);
+    const vLower = viewerId.toLowerCase();
+    return this.getAllTripMemoriesRaw(tripId).filter((item) => {
+      if (item.senderUserId.toLowerCase() === vLower) return true;
+      if (item.shareScope === 'personal') return false;
+      if (!this.isViewerTargetedByMemory(item, viewerId, crew)) return false;
+      return item.acceptedUserIds.some((id) => id.toLowerCase() === vLower);
+    });
+  },
+
+  async addTripMemory(
+    tripId: string,
+    input: {
+      destinationKey: string;
+      destinationName: string;
+      mediaKind: 'image' | 'video';
+      mimeType: string;
+      dataUrl: string;
+      caption?: string;
+      fileName: string;
+      shareScope: 'personal' | 'everyone' | 'specific';
+      targetMemberIds?: string[];
+    }
+  ): Promise<TripMemoryItem> {
+    const viewerId = this.getCurrentViewerId();
+    const handle = `@${this.getCurrentUsername().replace(/^@+/, '')}`;
+    const crew = this.getCrew(tripId);
+    const myMember = this.findCrewMemberForViewer(crew, viewerId);
+
+    const newMemory: TripMemoryItem = {
+      id: `mem-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      tripId,
+      destinationKey: input.destinationKey,
+      destinationName: input.destinationName,
+      mediaKind: input.mediaKind,
+      mimeType: input.mimeType,
+      dataUrl: input.dataUrl,
+      caption: input.caption?.trim() || undefined,
+      fileName: input.fileName,
+      shareScope: input.shareScope,
+      targetMemberIds:
+        input.shareScope === 'specific' ? input.targetMemberIds ?? [] : undefined,
+      senderUserId: viewerId,
+      senderMemberId: myMember?.id,
+      senderName: myMember?.name ?? handle,
+      senderColorIndex: myMember?.colorIndex ?? 0,
+      acceptedUserIds: [viewerId],
+      declinedUserIds: [],
+      createdAt: new Date().toISOString(),
+    };
+
+    if (newMemory.shareScope !== 'personal') {
+      await this.publishNotice(
+        tripId,
+        `__TRIPSPLIT_MEMORY__:${JSON.stringify(newMemory)}`,
+        viewerId
+      );
+    }
+
+    const existing = safeReadJson<TripMemoryItem[]>(STORAGE_KEYS.memories, []);
+    safeWriteJson(STORAGE_KEYS.memories, [newMemory, ...existing]);
+    return newMemory;
+  },
+
+  async respondToMemoryOffer(
+    tripId: string,
+    memoryId: string,
+    decision: 'accepted' | 'declined',
+    viewerId: string = tripRepository.getCurrentViewerId()
+  ): Promise<void> {
+    const existing = safeReadJson<TripMemoryItem[]>(STORAGE_KEYS.memories, []);
+    const vLower = viewerId.toLowerCase();
+    const updated = existing.map((m) => {
+      if (m.id !== memoryId || m.tripId !== tripId) return m;
+      const accepted = new Set(m.acceptedUserIds ?? []);
+      const declined = new Set(m.declinedUserIds ?? []);
+      if (decision === 'accepted') {
+        accepted.add(viewerId);
+        for (const d of declined) {
+          if (d.toLowerCase() === vLower) declined.delete(d);
+        }
+      } else {
+        declined.add(viewerId);
+      }
+      return {
+        ...m,
+        acceptedUserIds: Array.from(accepted),
+        declinedUserIds: Array.from(declined),
+      };
+    });
+    safeWriteJson(STORAGE_KEYS.memories, updated);
+
+    await this.publishNotice(
+      tripId,
+      `__TRIPSPLIT_MEMORY_RESP__:${JSON.stringify({ memoryId, userId: viewerId, decision })}`,
+      viewerId
+    );
+  },
+
+  deleteTripMemory(
+    tripId: string,
+    memoryId: string,
+    viewerId: string = tripRepository.getCurrentViewerId()
+  ): void {
+    const existing = safeReadJson<TripMemoryItem[]>(STORAGE_KEYS.memories, []);
+    safeWriteJson(
+      STORAGE_KEYS.memories,
+      existing.filter(
+        (m) =>
+          !(
+            m.id === memoryId &&
+            m.tripId === tripId &&
+            m.senderUserId.toLowerCase() === viewerId.toLowerCase()
+          )
+      )
+    );
   },
 };

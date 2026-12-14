@@ -11,6 +11,10 @@ const FEATURE_META: Record<TripSubRouteKey, { title: string; subtitle: string }>
     title: 'Journey',
     subtitle: 'Manage stops, travel legs, and itinerary timings here next.',
   },
+  memories: {
+    title: 'Memories',
+    subtitle: 'Share photos and videos organized by destination.',
+  },
   settlement: {
     title: 'Settlement',
     subtitle: 'View who owes whom and settle balances here next.',

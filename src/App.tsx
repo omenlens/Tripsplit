@@ -12,6 +12,7 @@ import { DestinationMapScreen } from './components/DestinationMapScreen';
 import { FeaturePlaceholderScreen } from './components/FeaturePlaceholderScreen';
 import { JoinWaitingScreen } from './components/JoinWaitingScreen';
 import { JourneyScreen } from './components/JourneyScreen';
+import { MemoriesScreen } from './components/MemoriesScreen';
 import { NotepadScreen } from './components/NotepadScreen';
 import { NoticeComposerScreen } from './components/NoticeComposerScreen';
 import { SpendingScreen } from './components/SpendingScreen';
@@ -48,6 +49,7 @@ const PENDING_INVITE_KEY = 'tripsplit_pending_invite_code';
 const TRIP_SUB_ROUTES = new Set<string>([
   'spending',
   'journey',
+  'memories',
   'settlement',
   'crew',
   'todo',
@@ -146,6 +148,7 @@ export function AppContent({
     home: 0,
     journey: 0,
     spending: 0,
+    memories: 0,
   });
   const [pendingJoinCode, setPendingJoinCode] = useState<string | undefined>(() => {
     const fromUrl = getInviteCodeFromLocation();
@@ -439,7 +442,9 @@ export function AppContent({
         ? 'journey'
         : route.feature === 'spending' || route.feature === 'settlement'
           ? 'spending'
-          : 'home'
+          : route.feature === 'memories'
+            ? 'memories'
+            : 'home'
       : 'home';
 
   function handleSelectBottomTab(nextTab: BottomTabKey) {
@@ -456,6 +461,8 @@ export function AppContent({
       navigateTo(`/trips/${encodedId}`, { view: 'trip', tripId: activeTrip.id });
     } else if (nextTab === 'journey') {
       navigateTo(`/trips/${encodedId}/journey`, { view: 'trip-feature', tripId: activeTrip.id, feature: 'journey' });
+    } else if (nextTab === 'memories') {
+      navigateTo(`/trips/${encodedId}/memories`, { view: 'trip-feature', tripId: activeTrip.id, feature: 'memories' });
     } else {
       setOpenAddExpenseOnSpending(false);
       navigateTo(`/trips/${encodedId}/spending`, { view: 'trip-feature', tripId: activeTrip.id, feature: 'spending' });
@@ -750,6 +757,15 @@ export function AppContent({
                   isExiting={isExiting}
                   onBackToTrip={backToTrip}
                   onTripUpdated={refreshTrips}
+                />
+              );
+            }
+            if (activeTrip && route.feature === 'memories') {
+              return (
+                <MemoriesScreen
+                  trip={activeTrip}
+                  isExiting={isExiting}
+                  onBackToTrip={backToTrip}
                 />
               );
             }

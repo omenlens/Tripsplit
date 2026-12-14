@@ -261,3 +261,27 @@ export interface JoinPreviewTrip {
 }
 
 export type PreviewDatasetMode = 'live' | 'empty' | 'three' | 'many';
+
+export type MemoryShareScope = 'personal' | 'everyone' | 'specific';
+export type MemoryMediaKind = 'image' | 'video';
+
+export interface TripMemoryItem {
+  id: string;
+  tripId: string;
+  destinationKey: string;
+  destinationName: string;
+  mediaKind: MemoryMediaKind;
+  mimeType: string;
+  dataUrl: string;
+  caption?: string;
+  fileName: string;
+  shareScope: MemoryShareScope;
+  targetMemberIds?: string[];
+  senderUserId: string;
+  senderMemberId?: string;
+  senderName: string;
+  senderColorIndex: number;
+  acceptedUserIds: string[];
+  declinedUserIds: string[];
+  createdAt: string;
+}

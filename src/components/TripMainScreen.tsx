@@ -10,6 +10,7 @@ import { InteractiveRouteMap } from './InteractiveRouteMap';
 export type TripSubRouteKey =
   | 'spending'
   | 'journey'
+  | 'memories'
   | 'settlement'
   | 'crew'
   | 'todo'

@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
+import { MemoriesIcon3D } from './Icons3D';
 
-export type BottomTabKey = 'home' | 'journey' | 'spending';
+export type BottomTabKey = 'home' | 'journey' | 'spending' | 'memories';
 
 interface BottomNavBarProps {
   activeTab: BottomTabKey;
@@ -77,6 +78,11 @@ export function BottomNavBar({ activeTab, onSelectTab }: BottomNavBarProps) {
           aria-hidden="true"
         />
       ),
+    },
+    {
+      key: 'memories',
+      label: 'Memories',
+      icon: <MemoriesIcon3D size={24} />,
     },
   ];
 
