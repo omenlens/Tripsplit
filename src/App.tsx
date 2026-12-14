@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { AuthenticateWithRedirectCallback, useAuth, useClerk, useUser } from '@clerk/react';
+import { AuthenticateWithRedirectCallback, useAuth, useClerk, useSignUp, useUser } from '@clerk/react';
 import { Plus } from 'lucide-react';
 import { ToolsIcon3D } from './components/Icons3D';
 import { AddActionScreen } from './components/AddActionScreen';
@@ -65,6 +65,7 @@ type RouteState =
   | { view: 'add' }
   | { view: 'sound-audition' }
   | { view: 'sso-callback' }
+  | { view: 'continue-signup' }
   | { view: 'join'; tripId: string }
   | { view: 'trip'; tripId: string }
   | { view: 'trip-feature'; tripId: string; feature: TripSubRouteKey };
@@ -74,6 +75,7 @@ function parseLocationRoute(): RouteState {
   if (path === '/add') return { view: 'add' };
   if (path === '/sound-audition') return { view: 'sound-audition' };
   if (path === '/sso-callback') return { view: 'sso-callback' };
+  if (path === '/continue-signup') return { view: 'continue-signup' };
   if (path.startsWith('/join/')) {
     const tripId = decodeURIComponent(path.slice('/join/'.length));
     if (tripId) return { view: 'join', tripId };
@@ -525,10 +527,23 @@ export function AppContent({
                 <p className="welcome-tagline" style={{ marginBottom: '10px' }}>
                   Completing Google sign-in…
                 </p>
-                <AuthenticateWithRedirectCallback />
+                <AuthenticateWithRedirectCallback
+                  continueSignUpUrl="/continue-signup"
+                  signInForceRedirectUrl="/"
+                  signUpForceRedirectUrl="/"
+                />
               </div>
             </div>
           </div>
+        ) : route.view === 'continue-signup' && clerkConfigured ? (
+          <ContinueGoogleSignUpBridge
+            onComplete={() =>
+              navigateTo('/', {
+                view: 'my-trips',
+              })
+            }
+            onSignOut={onSignOut}
+          />
         ) : route.view === 'sound-audition' ? (
           <SoundAuditionPage
             onBack={() =>
@@ -1042,6 +1057,75 @@ export function AppContent({
         )}
       </div>
     </div>
+  );
+}
+
+function ContinueGoogleSignUpBridge({
+  onComplete,
+  onSignOut,
+}: {
+  onComplete: () => void;
+  onSignOut?: () => void;
+}) {
+  const { signUp } = useSignUp();
+
+  async function handleSaveGoogleUsername(
+    cleanHandle: string
+  ): Promise<{ ok: boolean; error?: string }> {
+    if (!signUp) {
+      return { ok: false, error: 'Sign-up session expired. Please try Google sign-in again.' };
+    }
+    try {
+      const { error: updErr } = await signUp.update({ username: cleanHandle });
+      if (updErr) {
+        const obj = updErr as {
+          errors?: Array<{ longMessage?: string; message?: string }>;
+          message?: string;
+        };
+        return {
+          ok: false,
+          error:
+            obj?.errors?.[0]?.longMessage ||
+            obj?.errors?.[0]?.message ||
+            obj?.message ||
+            'Could not save username handle.',
+        };
+      }
+      if (signUp.status === 'complete') {
+        const { error: finErr } = await signUp.finalize();
+        if (finErr) {
+          const obj = finErr as {
+            errors?: Array<{ longMessage?: string; message?: string }>;
+            message?: string;
+          };
+          return {
+            ok: false,
+            error:
+              obj?.errors?.[0]?.longMessage ||
+              obj?.errors?.[0]?.message ||
+              obj?.message ||
+              'Could not activate session.',
+          };
+        }
+        onComplete();
+        return { ok: true };
+      }
+      return {
+        ok: false,
+        error: 'Additional verification is required in Clerk settings. Disable email/phone verification for username.',
+      };
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Could not complete Google sign-up.';
+      return { ok: false, error: msg };
+    }
+  }
+
+  return (
+    <UsernameSetupScreen
+      suggestedName={signUp?.firstName ?? signUp?.emailAddress?.split('@')[0] ?? null}
+      onSaveHandle={handleSaveGoogleUsername}
+      onSignOut={onSignOut ?? (() => { window.location.href = '/'; })}
+    />
   );
 }
 
