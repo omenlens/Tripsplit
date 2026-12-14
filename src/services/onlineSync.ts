@@ -99,14 +99,25 @@ export async function syncUserProfile(
   userId: string,
   username: string
 ): Promise<void> {
-  await supabase.from('profiles').upsert(
+  const clean = username.replace(/^@+/, '');
+  const { error } = await supabase.from('profiles').upsert(
     {
       id: userId,
-      username,
-      display_name: `@${username.replace(/^@+/, '')}`,
+      username: clean,
+      display_name: `@${clean}`,
     },
     { onConflict: 'id' }
   );
+  if (error && (error.code === '23505' || /duplicate|unique/i.test(error.message))) {
+    await supabase.from('profiles').upsert(
+      {
+        id: userId,
+        username: `${clean}_${userId.slice(-4)}`,
+        display_name: `@${clean}`,
+      },
+      { onConflict: 'id' }
+    );
+  }
 }
 
 export async function fetchOnlineSnapshot(

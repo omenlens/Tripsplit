@@ -183,7 +183,14 @@ function ClerkAuthForms({ mode, onBack }: ClerkAuthBoxProps) {
           return;
         }
 
-        setError('Could not complete login. Please check your username and password.');
+        if (signIn.status === 'needs_second_factor' || signIn.status === 'needs_client_trust') {
+          setError(
+            'Clerk requires device verification on this new device. Use "Continue with Google" above, or disable Client Trust in Clerk Dashboard.'
+          );
+          return;
+        }
+
+        setError(`Could not complete login (status: ${signIn.status ?? 'unknown'}). Try "Continue with Google" above.`);
       }
     } catch (err: unknown) {
       setError(formatClerkAuthError(err, 'Authentication failed. Please try again.'));

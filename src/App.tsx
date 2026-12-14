@@ -536,13 +536,17 @@ export function AppContent({
                 </p>
                 <AuthenticateWithRedirectCallback
                   continueSignUpUrl="/continue-signup"
+                  signInUrl="/"
+                  signUpUrl="/"
+                  signInFallbackRedirectUrl="/"
+                  signUpFallbackRedirectUrl="/"
                   signInForceRedirectUrl="/"
                   signUpForceRedirectUrl="/"
                 />
               </div>
             </div>
           </div>
-        ) : route.view === 'continue-signup' && clerkConfigured ? (
+        ) : route.view === 'continue-signup' && clerkConfigured && !isSignedIn ? (
           <ContinueGoogleSignUpBridge
             onComplete={() =>
               navigateTo('/', {
