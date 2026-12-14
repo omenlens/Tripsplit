@@ -16,7 +16,7 @@ import type { Trip, TripCrewMember, TripExpense, TripSettlementPayment } from '.
 import { getCrewIdentityColor } from '../utils/crewColors';
 import { formatMinorCurrency, parseMajorToMinor } from '../utils/currency';
 import { computeSettlementSnapshot, computeTripAnalysis } from '../utils/settlement';
-import { playMoneySound } from '../utils/soundEffects';
+import { playSoundEvent } from '../utils/soundEffects';
 import { SettlementDonutChart, type DonutSegment } from './SettlementDonutChart';
 
 type SettlementSubView =
@@ -57,6 +57,7 @@ function StickFigureAvatar() {
 interface SettlementScreenProps {
   trip: Trip;
   isExiting: boolean;
+  embedded?: boolean;
   onBackToTrip: () => void;
   onOpenSpendingBill: () => void;
   onTripClosed?: () => void;
@@ -65,6 +66,7 @@ interface SettlementScreenProps {
 export function SettlementScreen({
   trip,
   isExiting,
+  embedded = false,
   onBackToTrip,
   onOpenSpendingBill,
   onTripClosed,
@@ -246,7 +248,7 @@ export function SettlementScreen({
     if (isSubmitting) return;
     setIsSubmitting(true);
     tripRepository.confirmSettlementPayment(trip.id, paymentId, viewerId);
-    playMoneySound();
+    playSoundEvent('settlement_completed');
     reloadData();
     setIsSubmitting(false);
   }
@@ -284,7 +286,7 @@ export function SettlementScreen({
       createdByViewerId: viewerId,
     });
     if (recorded) {
-      playMoneySound();
+      playSoundEvent('settlement_recorded');
     }
     setIsSubmitting(false);
     setRecordOpen(false);
@@ -982,46 +984,59 @@ export function SettlementScreen({
 
   return (
     <section
-      className={`screen-panel ${isExiting ? 'screen-panel--exit' : 'screen-panel--enter'}`}
+      className={embedded ? '' : `screen-panel ${isExiting ? 'screen-panel--exit' : 'screen-panel--enter'}`}
       aria-label="Settlement"
     >
-      <div className="subscreen-topbar">
-        <button type="button" className="back-btn" onClick={onBackToTrip}>
-          <ArrowLeft size={16} />
-          <span>Back</span>
-        </button>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-          <span className="preview-badge">
-            {trip.name} · {currency}
-          </span>
-          {trip.status === 'completed' ? (
-            <span className="status-pill status-pill--completed">
-              <Lock size={11} />
-              Closed
-            </span>
-          ) : isAdmin ? (
-            <button
-              type="button"
-              className="back-btn"
-              style={{ minHeight: '30px', padding: '4px 10px', fontSize: '12px', fontWeight: 700 }}
-              onClick={() => setCloseConfirmOpen(true)}
-            >
-              Close Trip
+      {!embedded && (
+        <>
+          <div className="subscreen-topbar">
+            <button type="button" className="back-btn" onClick={onBackToTrip}>
+              <ArrowLeft size={16} />
+              <span>Back</span>
             </button>
-          ) : null}
-        </div>
-      </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+              <span
+                className="preview-badge"
+                style={{ display: 'inline-block', maxWidth: '132px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+              >
+                {trip.name} · {currency}
+              </span>
+              {trip.status === 'completed' ? (
+                <span className="status-pill status-pill--completed">
+                  <Lock size={11} />
+                  Closed
+                </span>
+              ) : isAdmin ? (
+                <button
+                  type="button"
+                  className="back-btn"
+                  style={{ minHeight: '30px', padding: '4px 10px', fontSize: '12px', fontWeight: 700 }}
+                  onClick={() => setCloseConfirmOpen(true)}
+                >
+                  Close Trip
+                </button>
+              ) : null}
+            </div>
+          </div>
 
-      <h1 className="page-title-serif" style={{ margin: '0 0 10px' }}>
-        Settlement
-      </h1>
+          <h1 className="page-title-serif" style={{ margin: '0 0 10px' }}>
+            Settlement
+          </h1>
+        </>
+      )}
 
-      <div className="spending-tabs" role="tablist" aria-label="Settlement views" style={{ marginBottom: '12px' }}>
+      <div
+        className="spending-tabs"
+        role="tablist"
+        aria-label="Settlement views"
+        style={{ marginBottom: '12px', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: '6px' }}
+      >
         <button
           type="button"
           role="tab"
           aria-selected={overviewTab === 'overview'}
           className={`spending-tab-btn ${overviewTab === 'overview' ? 'spending-tab-btn--active' : ''}`}
+          style={{ fontSize: '12.5px', padding: '0 6px' }}
           onClick={() => setOverviewTab('overview')}
         >
           Overview
@@ -1031,6 +1046,7 @@ export function SettlementScreen({
           role="tab"
           aria-selected={overviewTab === 'simplified'}
           className={`spending-tab-btn ${overviewTab === 'simplified' ? 'spending-tab-btn--active' : ''}`}
+          style={{ fontSize: '12.5px', padding: '0 6px' }}
           onClick={() => setOverviewTab('simplified')}
         >
           Simplified Plan
@@ -1040,6 +1056,7 @@ export function SettlementScreen({
           role="tab"
           aria-selected={overviewTab === 'analysis'}
           className={`spending-tab-btn ${overviewTab === 'analysis' ? 'spending-tab-btn--active' : ''}`}
+          style={{ fontSize: '12.5px', padding: '0 6px' }}
           onClick={() => setOverviewTab('analysis')}
         >
           Trip Analysis

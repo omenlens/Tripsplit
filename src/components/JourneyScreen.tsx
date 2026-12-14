@@ -37,6 +37,7 @@ import {
   type PlaceResolutionResult,
 } from '../services/googleMapsService';
 import { tripRepository } from '../services/tripRepository';
+import { playDestinationSavedSound } from '../utils/soundEffects';
 import type { TravelLegMode, Trip } from '../types/trip';
 
 interface ItineraryNode {
@@ -825,6 +826,7 @@ export function JourneyScreen({
       () => {
         setEditingNode(null);
         setCandidates([]);
+        playDestinationSavedSound();
       }
     );
   }
@@ -968,7 +970,7 @@ export function JourneyScreen({
             rel="noopener noreferrer"
             className="journey-ext-btn"
           >
-            <span>Open in Google Maps</span>
+            <span>Google Maps</span>
             <ExternalLink size={13} />
           </a>
         </div>
@@ -1253,7 +1255,7 @@ export function JourneyScreen({
                       title="Allow moving map left/right/up/down with your hand at any zoom"
                       style={
                         handPanEnabled
-                          ? { backgroundColor: 'var(--accent)', color: 'var(--accent-contrast)', borderColor: 'var(--accent)' }
+                          ? { background: 'var(--accent)', color: 'var(--accent-contrast)', borderColor: 'var(--accent)' }
                           : undefined
                       }
                       onClick={() => {
@@ -1422,6 +1424,7 @@ export function JourneyScreen({
                   )}
                 </div>
 
+                {trip.status !== 'completed' && (
                 <div style={{ display: 'flex', gap: '6px', flexShrink: 0 }}>
                   <button
                     type="button"
@@ -1478,6 +1481,7 @@ export function JourneyScreen({
                     </>
                   )}
                 </div>
+                )}
               </div>
 
               {nextItem && (
@@ -1487,6 +1491,7 @@ export function JourneyScreen({
                     <select
                       aria-label={`Travel mode to ${nextItem.node.name}`}
                       className="journey-mode-select"
+                      disabled={trip.status === 'completed'}
                       value={nextItem.node.modeToHere ?? 'car'}
                       onChange={(e) => {
                         const targetKey =
@@ -1494,8 +1499,9 @@ export function JourneyScreen({
                             ? 'finish'
                             : nextItem.node.targetKey;
                         const mode = e.target.value as TravelLegMode;
-                        void runRouteSave(() =>
-                          tripRepository.updateLegTravelMode(trip.id, targetKey, mode)
+                        void runRouteSave(
+                          () => tripRepository.updateLegTravelMode(trip.id, targetKey, mode),
+                          () => playDestinationSavedSound(mode)
                         );
                       }}
                     >
@@ -1541,12 +1547,43 @@ export function JourneyScreen({
                         </a>
                       )}
                   </div>
+                  {trip.status !== 'completed' && (
+                  <div className="journey-insert-row">
+                    <button
+                      type="button"
+                      className="journey-insert-btn"
+                      onClick={onOpenAddDestination}
+                      aria-label={`Insert destination between ${item.node.name} and ${nextItem.node.name}`}
+                    >
+                      <Plus size={12} />
+                      <span>Insert stop</span>
+                    </button>
+                  </div>
+                  )}
                 </div>
               )}
             </div>
           );
         })}
       </div>
+
+      {trip.status !== 'completed' ? (
+        <button
+          type="button"
+          className="journey-primary-cta"
+          onClick={onOpenAddDestination}
+        >
+          <Plus size={18} strokeWidth={2.5} />
+          <span>Add destination</span>
+        </button>
+      ) : (
+        <div
+          className="form-card"
+          style={{ marginTop: '12px', textAlign: 'center', fontSize: '13px', color: 'var(--ink-muted)' }}
+        >
+          Trip ended · Journey is read-only.
+        </div>
+      )}
 
       {/* Edit Location Modal */}
       {editingNode && (

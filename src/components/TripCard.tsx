@@ -146,13 +146,20 @@ export function TripCard({
         </div>
       </div>
 
-      <div
-        role="button"
-        tabIndex={-1}
-        onClick={() => onSelect(trip)}
-        style={{ cursor: 'pointer', display: 'flex', flexDirection: 'column', gap: '8px' }}
-      >
-        <div className="trip-card-meta">
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginTop: 'auto', paddingTop: '8px' }}>
+        <div
+          role="button"
+          tabIndex={0}
+          onClick={() => onSelect(trip)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              onSelect(trip);
+            }
+          }}
+          className="trip-card-meta"
+          style={{ cursor: 'pointer' }}
+        >
           <Users size={13} />
           <span>
             {trip.currentTravellers}{' '}

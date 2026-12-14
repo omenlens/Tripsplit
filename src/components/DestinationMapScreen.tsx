@@ -10,6 +10,7 @@ import {
   type PlaceCandidate,
 } from '../services/googleMapsService';
 import { tripRepository } from '../services/tripRepository';
+import { playDestinationSavedSound } from '../utils/soundEffects';
 import type { Trip } from '../types/trip';
 import { CompassHalo3D, Flag3D, MapMarkers3DDefs, Pin3D, TransportBadge3D } from './MapMarkers3D';
 
@@ -482,6 +483,7 @@ export function DestinationMapScreen({
   }, [trip.id, count]);
 
   function handleSelectSegment(segIdx: number) {
+    if (trip.status === 'completed') return;
     setShowHint(false);
     setSelectedSegment(segIdx);
     setStopDraft('');
@@ -490,6 +492,7 @@ export function DestinationMapScreen({
   }
 
   async function saveStopInsertion() {
+    if (trip.status === 'completed') return;
     const nextName = selectedCandidate?.name || stopDraft.trim();
     if (selectedSegment === null || !nextName || isSavingStop) return;
 
@@ -523,6 +526,7 @@ export function DestinationMapScreen({
       setSaveStatus('saved');
 
       if (result.trip) {
+        playDestinationSavedSound();
         setHighlightedStopId(result.insertedStopId ?? null);
         onTripUpdated(result.trip);
         window.setTimeout(() => setHighlightedStopId(null), 1600);
@@ -558,7 +562,9 @@ export function DestinationMapScreen({
           <span>Back</span>
         </button>
         <div className="dest-topright-tip">
-          Click the path between destinations where you want to add a new destination
+          {trip.status === 'completed'
+            ? 'Trip ended · Destinations are read-only.'
+            : 'Click the path between destinations where you want to add a new destination'}
         </div>
       </div>
 

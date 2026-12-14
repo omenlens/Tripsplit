@@ -10,39 +10,29 @@ export interface ThemeOption {
 
 export const THEME_OPTIONS: ThemeOption[] = [
   {
-    id: 'light',
-    name: 'Classic Parchment',
-    swatches: ['#f3eade', '#fffcf7', '#a3462e', '#536345'],
+    id: 'jaipur',
+    name: 'Jaipur',
+    swatches: ['#F7EBD7', '#FFFAEF', '#AC431F', '#522F23'],
   },
   {
     id: 'espresso',
-    name: 'Espresso Cream',
-    swatches: ['#F4E6D2', '#E1D4C2', '#6E473B', '#291C0E'],
+    name: 'Espresso',
+    swatches: ['#231C1A', '#392C27', '#E9AD74', '#2C1C16'],
   },
   {
-    id: 'crimson',
-    name: 'Velvet Rose',
-    swatches: ['#F8EAED', '#FF69B4', '#C24366', '#800021'],
+    id: 'kashmir',
+    name: 'Kashmir',
+    swatches: ['#E9F0F4', '#F8FBFD', '#214C87', '#162F50'],
   },
   {
-    id: 'nordic',
-    name: 'Nordic Fjord',
-    swatches: ['#CCD0CF', '#9BA8AB', '#4A5C6A', '#06141B'],
+    id: 'banaras',
+    name: 'Banaras',
+    swatches: ['#301820', '#45242E', '#E7A089', '#35121E'],
   },
   {
-    id: 'cinnamon',
-    name: 'Cinnamon Clay',
-    swatches: ['#E1D4C2', '#BEB5A9', '#A78D78', '#6E473B'],
-  },
-  {
-    id: 'amethyst',
-    name: 'Amethyst Dusk',
-    swatches: ['#F2E9FF', '#D1B8FF', '#9D71E8', '#6A2FC8'],
-  },
-  {
-    id: 'emerald',
-    name: 'Emerald Sage',
-    swatches: ['#DAF1DE', '#8EB69B', '#235347', '#051F20'],
+    id: 'coorg',
+    name: 'Coorg',
+    swatches: ['#142820', '#254034', '#D8B477', '#10251C'],
   },
 ];
 
@@ -101,6 +91,7 @@ export function ThemePickerButton({ theme, onSelectTheme }: ThemePickerButtonPro
                 type="button"
                 role="menuitemradio"
                 aria-checked={active}
+                data-sound="none"
                 className={`theme-picker-item ${active ? 'theme-picker-item--active' : ''}`}
                 onClick={() => {
                   onSelectTheme(opt.id);

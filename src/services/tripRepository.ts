@@ -317,19 +317,26 @@ export const tripRepository = {
     try {
       const stored = window.localStorage.getItem(STORAGE_KEYS.theme);
       if (
-        stored === 'light' ||
+        stored === 'jaipur' ||
         stored === 'espresso' ||
-        stored === 'crimson' ||
-        stored === 'nordic' ||
-        stored === 'cinnamon' ||
-        stored === 'amethyst' ||
-        stored === 'emerald'
+        stored === 'kashmir' ||
+        stored === 'banaras' ||
+        stored === 'coorg'
       ) {
         return stored;
       }
-      return 'light';
+      if (stored === 'light') return 'jaipur';
+      if (stored === 'dark') return 'espresso';
+      if (
+        typeof window !== 'undefined' &&
+        window.matchMedia &&
+        window.matchMedia('(prefers-color-scheme: dark)').matches
+      ) {
+        return 'espresso';
+      }
+      return 'jaipur';
     } catch {
-      return 'light';
+      return 'jaipur';
     }
   },
 
@@ -377,6 +384,28 @@ export const tripRepository = {
       crew.find((m) => m.name.toLowerCase() === `@${v}` || m.name.toLowerCase() === v) ??
       null
     );
+  },
+
+  resolveMemberDisplayName(tripId: string, rawIdOrHandle?: string | null): string {
+    const raw = (rawIdOrHandle ?? '').trim();
+    if (!raw) return 'Crew member';
+    const clean = raw.replace(/^@+/, '');
+    const lower = clean.toLowerCase();
+    const crew = this.getCrew(tripId);
+    const matched = crew.find(
+      (m) =>
+        m.userId?.toLowerCase() === lower ||
+        m.id.toLowerCase() === lower ||
+        m.name.replace(/^@+/, '').toLowerCase() === lower
+    );
+    if (matched) return matched.name.replace(/^@+/, '');
+    if (lower === this.getCurrentViewerId().toLowerCase()) {
+      return this.getCurrentUsername().replace(/^@+/, '');
+    }
+    if (/^user_[a-zA-Z0-9]+$/.test(clean)) {
+      return 'Crew member';
+    }
+    return clean;
   },
 
   getBrowserOnlyTripsCount(): number {
@@ -734,6 +763,7 @@ export const tripRepository = {
     return allNotices
       .filter((n) => {
         if (n.tripId !== tripId) return false;
+        if (n.body.startsWith('__TRIPSPLIT_RESTART__:')) return false;
         if (leftMs !== null && new Date(n.createdAt).getTime() > leftMs) return false;
         return true;
       })
@@ -1898,13 +1928,29 @@ export const tripRepository = {
     return updatedTrip;
   },
 
+  isViewerAdmin(
+    trip: Trip | null | undefined,
+    viewerId: string = tripRepository.getCurrentViewerId(),
+    username: string = tripRepository.getCurrentUsername()
+  ): boolean {
+    if (!trip) return false;
+    const adminVal = (trip.adminUsername || '').trim().toLowerCase();
+    const vLower = viewerId.trim().toLowerCase();
+    const uLower = username.replace(/^@+/, '').trim().toLowerCase();
+    if (adminVal && (adminVal === vLower || adminVal.replace(/^@+/, '') === uLower)) {
+      return true;
+    }
+    const myMember = this.findCrewMemberForViewer(this.getCrew(trip.id), viewerId, username);
+    return Boolean(myMember?.isAdmin);
+  },
+
   async closeTrip(
     tripId: string,
     actorViewerId: string = tripRepository.getCurrentViewerId()
   ): Promise<{ trip: Trip | null; error?: string }> {
     const trip = this.getTripById(tripId);
     if (!trip) return { trip: null, error: 'Trip not found.' };
-    if (trip.adminUsername.toLowerCase() !== actorViewerId.toLowerCase()) {
+    if (!this.isViewerAdmin(trip, actorViewerId)) {
       return { trip, error: 'Only the Trip Admin can close this trip.' };
     }
 
@@ -1924,5 +1970,209 @@ export const tripRepository = {
     );
     safeWriteJson(STORAGE_KEYS.trips, updatedTrips);
     return { trip: updatedTrips.find((t) => t.id === tripId) ?? null };
+  },
+
+  async updateTripDates(
+    tripId: string,
+    startDate: string,
+    endDate: string,
+    actorViewerId: string = tripRepository.getCurrentViewerId()
+  ): Promise<{ trip: Trip | null; error?: string }> {
+    const trip = this.getTripById(tripId);
+    if (!trip) return { trip: null, error: 'Trip not found.' };
+    if (!this.isViewerAdmin(trip, actorViewerId)) {
+      return { trip, error: 'Only the Trip Admin can change trip dates.' };
+    }
+    if (!startDate || !endDate) {
+      return { trip, error: 'Please select both start and end dates.' };
+    }
+    if (endDate < startDate) {
+      return { trip, error: 'End date cannot be before start date.' };
+    }
+
+    if (activeOnlineSupabase) {
+      const { error } = await activeOnlineSupabase
+        .from('trips')
+        .update({
+          start_date: startDate,
+          end_date: endDate,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', tripId);
+      if (error) {
+        return { trip, error: error.message || 'Could not update trip dates on server.' };
+      }
+    }
+
+    const allTrips = safeReadJson<Trip[]>(STORAGE_KEYS.trips, []);
+    const updatedTrips = allTrips.map((t) =>
+      t.id === tripId ? { ...t, startDate, endDate } : t
+    );
+    safeWriteJson(STORAGE_KEYS.trips, updatedTrips);
+    return { trip: updatedTrips.find((t) => t.id === tripId) ?? null };
+  },
+
+  getRestartState(tripId: string): {
+    active: boolean;
+    requestedBy: string;
+    requestedAt: string;
+    consentedUserIds: string[];
+    requiredUserIds: string[];
+    pendingUserIds: string[];
+  } | null {
+    const trip = this.getTripById(tripId);
+    if (!trip || trip.status !== 'completed') return null;
+    const allNotices = safeReadJson<TripNotice[]>(STORAGE_KEYS.notices, []);
+    const restartNotices = allNotices
+      .filter((n) => n.tripId === tripId && n.body.startsWith('__TRIPSPLIT_RESTART__:'))
+      .sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
+    if (restartNotices.length === 0) return null;
+
+    const latest = restartNotices[restartNotices.length - 1];
+    try {
+      const parsed = JSON.parse(latest.body.slice('__TRIPSPLIT_RESTART__:'.length)) as {
+        status?: 'pending' | 'cancelled' | 'completed';
+        requestedBy?: string;
+        requestedAt?: string;
+        consentedUserIds?: string[];
+      };
+      if (parsed.status !== 'pending') return null;
+
+      const crew = this.getCrew(tripId);
+      const adminLower = trip.adminUsername.toLowerCase();
+      const requiredUserIds = crew
+        .filter(
+          (m) =>
+            !m.leftAt &&
+            m.isAccountMember &&
+            (m.userId || '').trim() !== '' &&
+            (m.userId || '').toLowerCase() !== adminLower
+        )
+        .map((m) => (m.userId || '').trim());
+
+      const consentedSet = new Set(
+        (parsed.consentedUserIds ?? []).map((id) => id.toLowerCase())
+      );
+      const pendingUserIds = requiredUserIds.filter(
+        (uid) => !consentedSet.has(uid.toLowerCase())
+      );
+
+      return {
+        active: true,
+        requestedBy: parsed.requestedBy ?? trip.adminUsername,
+        requestedAt: parsed.requestedAt ?? latest.createdAt,
+        consentedUserIds: parsed.consentedUserIds ?? [],
+        requiredUserIds,
+        pendingUserIds,
+      };
+    } catch {
+      return null;
+    }
+  },
+
+  async reopenTripDirect(tripId: string): Promise<{ trip: Trip | null; error?: string }> {
+    const trip = this.getTripById(tripId);
+    if (!trip) return { trip: null, error: 'Trip not found.' };
+    if (activeOnlineSupabase) {
+      const { error } = await activeOnlineSupabase
+        .from('trips')
+        .update({ is_open: true, updated_at: new Date().toISOString() })
+        .eq('id', tripId);
+      if (error) {
+        return { trip, error: error.message || 'Could not reopen trip on server.' };
+      }
+    }
+    const allTrips = safeReadJson<Trip[]>(STORAGE_KEYS.trips, []);
+    const updatedTrips = allTrips.map((t) =>
+      t.id === tripId ? { ...t, status: 'active' as const, isOpen: true } : t
+    );
+    safeWriteJson(STORAGE_KEYS.trips, updatedTrips);
+    return { trip: updatedTrips.find((t) => t.id === tripId) ?? null };
+  },
+
+  async requestRestartTrip(
+    tripId: string,
+    actorViewerId: string = tripRepository.getCurrentViewerId()
+  ): Promise<{ restarted: boolean; trip: Trip | null; error?: string }> {
+    const trip = this.getTripById(tripId);
+    if (!trip) return { restarted: false, trip: null, error: 'Trip not found.' };
+    if (!this.isViewerAdmin(trip, actorViewerId)) {
+      return { restarted: false, trip, error: 'Only the Trip Admin can request to restart this trip.' };
+    }
+
+    const crew = this.getCrew(tripId);
+    const otherActiveMembers = crew.filter(
+      (m) =>
+        !m.leftAt &&
+        m.isAccountMember &&
+        (m.userId || '').trim() !== '' &&
+        (m.userId || '').toLowerCase() !== actorViewerId.toLowerCase()
+    );
+
+    if (otherActiveMembers.length === 0) {
+      const res = await this.reopenTripDirect(tripId);
+      return { restarted: !res.error, trip: res.trip, error: res.error };
+    }
+
+    const payload = JSON.stringify({
+      status: 'pending',
+      requestedBy: actorViewerId,
+      requestedAt: new Date().toISOString(),
+      consentedUserIds: [],
+    });
+    await this.publishNotice(tripId, `__TRIPSPLIT_RESTART__:${payload}`, actorViewerId);
+    return { restarted: false, trip };
+  },
+
+  async consentRestartTrip(
+    tripId: string,
+    actorViewerId: string = tripRepository.getCurrentViewerId()
+  ): Promise<{ restarted: boolean; trip: Trip | null; error?: string }> {
+    const state = this.getRestartState(tripId);
+    if (!state) return { restarted: false, trip: this.getTripById(tripId), error: 'No active restart request.' };
+
+    const nextConsented = Array.from(
+      new Set([...state.consentedUserIds, actorViewerId])
+    );
+    const consentedLower = new Set(nextConsented.map((id) => id.toLowerCase()));
+    const allConsented = state.requiredUserIds.every((uid) =>
+      consentedLower.has(uid.toLowerCase())
+    );
+
+    if (allConsented) {
+      const completedPayload = JSON.stringify({
+        status: 'completed',
+        requestedBy: state.requestedBy,
+        requestedAt: state.requestedAt,
+        consentedUserIds: nextConsented,
+      });
+      await this.publishNotice(tripId, `__TRIPSPLIT_RESTART__:${completedPayload}`, actorViewerId);
+      const res = await this.reopenTripDirect(tripId);
+      return { restarted: !res.error, trip: res.trip, error: res.error };
+    }
+
+    const pendingPayload = JSON.stringify({
+      status: 'pending',
+      requestedBy: state.requestedBy,
+      requestedAt: state.requestedAt,
+      consentedUserIds: nextConsented,
+    });
+    await this.publishNotice(tripId, `__TRIPSPLIT_RESTART__:${pendingPayload}`, actorViewerId);
+    return { restarted: false, trip: this.getTripById(tripId) };
+  },
+
+  async cancelRestartTrip(
+    tripId: string,
+    actorViewerId: string = tripRepository.getCurrentViewerId()
+  ): Promise<void> {
+    const state = this.getRestartState(tripId);
+    if (!state) return;
+    const cancelledPayload = JSON.stringify({
+      status: 'cancelled',
+      requestedBy: state.requestedBy,
+      requestedAt: state.requestedAt,
+      consentedUserIds: state.consentedUserIds,
+    });
+    await this.publishNotice(tripId, `__TRIPSPLIT_RESTART__:${cancelledPayload}`, actorViewerId);
   },
 };

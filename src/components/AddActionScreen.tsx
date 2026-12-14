@@ -47,6 +47,7 @@ export function AddActionScreen({
   const [endDate, setEndDate] = useState('');
   const [baseCurrency, setBaseCurrency] = useState<CurrencyCode>('INR');
   const [createErrors, setCreateErrors] = useState<Record<string, string>>({});
+  const [createServerError, setCreateServerError] = useState('');
   const [isSaving, setIsSaving] = useState(false);
 
   // Join Trip via Code state
@@ -77,6 +78,7 @@ export function AddActionScreen({
     }
 
     setCreateErrors(errors);
+    setCreateServerError('');
     if (Object.keys(errors).length > 0) return;
 
     setIsSaving(true);
@@ -95,7 +97,12 @@ export function AddActionScreen({
       const res = await createOnlineTripRpc(onlineSb, payload, displayHandle);
       if (res.error || !res.trip) {
         setIsSaving(false);
-        setCreateErrors({ name: res.error ?? 'Could not create trip.' });
+        const rawErr = res.error ?? 'Could not create trip.';
+        setCreateServerError(
+          rawErr.toLowerCase().includes('no suitable key') || rawErr.toLowerCase().includes('wrong key type')
+            ? 'Supabase could not verify your Clerk login token ("No suitable key or wrong key type"). In Supabase Dashboard, add Clerk under Authentication → Sign In / Up → Third-Party Auth.'
+            : rawErr
+        );
         return;
       }
       if (onRefreshOnline) await onRefreshOnline();
@@ -331,6 +338,12 @@ export function AddActionScreen({
               ))}
             </select>
           </div>
+
+          {createServerError && (
+            <div className="field-error" role="alert" style={{ marginBottom: '10px' }}>
+              {createServerError}
+            </div>
+          )}
 
           <button type="submit" className="primary-btn" disabled={isSaving}>
             {isSaving ? 'Saving…' : 'Create Trip'}

@@ -1,4 +1,5 @@
 import { useMemo, useState, type FormEvent } from 'react';
+import { createPortal } from 'react-dom';
 import { Lock, X } from 'lucide-react';
 import { tripRepository } from '../services/tripRepository';
 import type {
@@ -14,7 +15,7 @@ import type {
   TripExpense,
 } from '../types/trip';
 import { getCrewIdentityColor } from '../utils/crewColors';
-import { playMoneySound } from '../utils/soundEffects';
+import { playSoundEvent } from '../utils/soundEffects';
 import {
   computeEqualSplitMinor,
   formatMinorCurrency,
@@ -419,7 +420,7 @@ export function ExpenseFormSheet({
       });
 
       setIsSaving(false);
-      playMoneySound();
+      playSoundEvent('expense_saved');
       onSaved(saved);
     } catch (err: unknown) {
       const msg =
@@ -433,7 +434,7 @@ export function ExpenseFormSheet({
 
   const isTravelStop = stopName.startsWith('Travel: ');
 
-  return (
+  return createPortal(
     <div
       className="sheet-backdrop"
       role="dialog"
@@ -995,6 +996,7 @@ export function ExpenseFormSheet({
           onClose={() => setTravelPickerOpen(false)}
         />
       )}
-    </div>
+    </div>,
+    document.body
   );
 }

@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { ArrowLeft, Megaphone } from 'lucide-react';
 import { tripRepository } from '../services/tripRepository';
+import { playSoundEvent } from '../utils/soundEffects';
 import type { Trip } from '../types/trip';
 
 interface NoticeComposerScreenProps {
@@ -27,6 +28,7 @@ export function NoticeComposerScreen({
     try {
       await tripRepository.publishNotice(trip.id, body);
       setIsSaving(false);
+      playSoundEvent('bulletin_published');
       onPublished();
     } catch {
       setIsSaving(false);
@@ -90,7 +92,7 @@ export function NoticeComposerScreen({
           </div>
         )}
 
-        <button type="submit" className="primary-btn" disabled={!body.trim() || isSaving}>
+        <button type="submit" className="primary-btn" data-sound="none" disabled={!body.trim() || isSaving}>
           <Megaphone size={17} />
           <span>{isSaving ? 'Saving…' : 'Publish notice'}</span>
         </button>

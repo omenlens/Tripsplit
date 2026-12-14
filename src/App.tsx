@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { useAuth, useClerk, useUser } from '@clerk/react';
-import { Plus } from 'lucide-react';
+import { Plus, Wrench } from 'lucide-react';
 import { AddActionScreen } from './components/AddActionScreen';
 import { AppHeader } from './components/AppHeader';
 import { BackgroundScenery } from './components/BackgroundScenery';
+import { BottomNavBar, type BottomTabKey } from './components/BottomNavBar';
 import { BulletinScreen } from './components/BulletinScreen';
 import { CrewScreen } from './components/CrewScreen';
 import { DestinationMapScreen } from './components/DestinationMapScreen';
@@ -12,9 +13,10 @@ import { JoinWaitingScreen } from './components/JoinWaitingScreen';
 import { JourneyScreen } from './components/JourneyScreen';
 import { NotepadScreen } from './components/NotepadScreen';
 import { NoticeComposerScreen } from './components/NoticeComposerScreen';
-import { SettlementScreen } from './components/SettlementScreen';
 import { SpendingScreen } from './components/SpendingScreen';
+import { SoundAuditionPage } from './components/SoundAuditionPage';
 import { TodoScreen } from './components/TodoScreen';
+import { ToolsOverlay, ToolsScreen } from './components/ToolsScreen';
 import { TripCard } from './components/TripCard';
 import { TripMainScreen, type TripSubRouteKey } from './components/TripMainScreen';
 import { WelcomeAuthScreen } from './components/WelcomeAuthScreen';
@@ -30,6 +32,7 @@ import { tripRepository } from './services/tripRepository';
 import {
   getSoundEffectsEnabled,
   installButtonPopListener,
+  playSoundEvent,
   setSoundEffectsEnabled,
 } from './utils/soundEffects';
 import type { JoinPreviewTrip, ThemeMode, Trip } from './types/trip';
@@ -46,11 +49,15 @@ const TRIP_SUB_ROUTES = new Set<string>([
   'notepad',
   'notice',
   'destination',
+  'tools',
+  'settings',
+  'sound-theme',
 ]);
 
 type RouteState =
   | { view: 'my-trips' }
   | { view: 'add' }
+  | { view: 'sound-audition' }
   | { view: 'join'; tripId: string }
   | { view: 'trip'; tripId: string }
   | { view: 'trip-feature'; tripId: string; feature: TripSubRouteKey };
@@ -58,6 +65,7 @@ type RouteState =
 function parseLocationRoute(): RouteState {
   const path = window.location.pathname.replace(/\/+$/, '') || '/';
   if (path === '/add') return { view: 'add' };
+  if (path === '/sound-audition') return { view: 'sound-audition' };
   if (path.startsWith('/join/')) {
     const tripId = decodeURIComponent(path.slice('/join/'.length));
     if (tripId) return { view: 'join', tripId };
@@ -113,6 +121,13 @@ export function AppContent({
   const [isExiting, setIsExiting] = useState(false);
   const [bulletinScrollKey, setBulletinScrollKey] = useState(0);
   const [openAddExpenseOnSpending, setOpenAddExpenseOnSpending] = useState(false);
+  const [toolsOpen, setToolsOpen] = useState(false);
+  const phoneShellRef = useRef<HTMLDivElement>(null);
+  const tabScrollRef = useRef<Record<BottomTabKey, number>>({
+    home: 0,
+    journey: 0,
+    spending: 0,
+  });
   const [pendingJoinCode, setPendingJoinCode] = useState<string | undefined>(() => {
     const fromUrl = getInviteCodeFromLocation();
     return fromUrl || undefined;
@@ -272,6 +287,13 @@ export function AppContent({
     });
   }
 
+  function handleSelectTheme(nextTheme: ThemeMode) {
+    if (nextTheme !== theme) {
+      setTheme(nextTheme);
+      playSoundEvent('theme_changed');
+    }
+  }
+
   function navigateTo(path: string, nextRoute: RouteState) {
     setIsExiting(false);
     window.history.pushState({}, '', path);
@@ -386,24 +408,74 @@ export function AppContent({
   }
 
   const isEmptyMyTrips = route.view === 'my-trips' && trips.length === 0;
-  const isMainTripRoute = route.view === 'trip';
   const activeTrip =
     route.view === 'trip' || route.view === 'trip-feature'
       ? tripRepository.getTripById(route.tripId)
       : null;
 
+  const isInsideTrip = Boolean(activeTrip && (route.view === 'trip' || route.view === 'trip-feature'));
+  const activeBottomTab: BottomTabKey =
+    route.view === 'trip-feature'
+      ? route.feature === 'journey' || route.feature === 'destination'
+        ? 'journey'
+        : route.feature === 'spending' || route.feature === 'settlement'
+          ? 'spending'
+          : 'home'
+      : 'home';
+
+  function handleSelectBottomTab(nextTab: BottomTabKey) {
+    if (!activeTrip) return;
+    setToolsOpen(false);
+    // Save current tab scroll position
+    const scrollContainer = phoneShellRef.current?.querySelector('.screen-panel, .main-trip-screen') as HTMLElement | null;
+    if (scrollContainer) {
+      tabScrollRef.current[activeBottomTab] = scrollContainer.scrollTop;
+    }
+
+    const encodedId = encodeURIComponent(activeTrip.id);
+    if (nextTab === 'home') {
+      navigateTo(`/trips/${encodedId}`, { view: 'trip', tripId: activeTrip.id });
+    } else if (nextTab === 'journey') {
+      navigateTo(`/trips/${encodedId}/journey`, { view: 'trip-feature', tripId: activeTrip.id, feature: 'journey' });
+    } else {
+      setOpenAddExpenseOnSpending(false);
+      navigateTo(`/trips/${encodedId}/spending`, { view: 'trip-feature', tripId: activeTrip.id, feature: 'spending' });
+    }
+
+    window.requestAnimationFrame(() => {
+      const targetEl = phoneShellRef.current?.querySelector('.screen-panel, .main-trip-screen') as HTMLElement | null;
+      if (targetEl) {
+        targetEl.scrollTop = tabScrollRef.current[nextTab] ?? 0;
+      }
+    });
+  }
+
   return (
     <div className="app-outer">
-      <div className="phone-shell">
+      <div ref={phoneShellRef} className={`phone-shell ${isInsideTrip ? 'phone-shell--with-nav' : ''}`}>
         <BackgroundScenery
           variant={isEmptyMyTrips ? 'empty' : 'full'}
-          showPauseControl={route.view === 'my-trips' || isMainTripRoute}
+          showPauseControl={route.view === 'my-trips'}
         />
 
-        {!isMainTripRoute && (
+        {isInsideTrip && (
+          <button
+            type="button"
+            className="tools-top-trigger"
+            data-sound-event={toolsOpen ? 'sheet_close' : 'nav_tools'}
+            onClick={() => setToolsOpen((open) => !open)}
+            aria-label="Open Tools menu"
+            aria-expanded={toolsOpen}
+          >
+            <Wrench size={15} />
+            <span>Tools</span>
+          </button>
+        )}
+
+        {!isInsideTrip && route.view !== 'sound-audition' && (
           <AppHeader
             theme={theme}
-            onSelectTheme={setTheme}
+            onSelectTheme={handleSelectTheme}
             soundEnabled={soundEnabled}
             onToggleSound={toggleSound}
             username={onlineUsername ?? undefined}
@@ -427,7 +499,15 @@ export function AppContent({
           </div>
         )}
 
-        {clerkConfigured && !authLoaded ? (
+        {route.view === 'sound-audition' ? (
+          <SoundAuditionPage
+            onBack={() =>
+              navigateTo('/', {
+                view: 'my-trips',
+              })
+            }
+          />
+        ) : clerkConfigured && !authLoaded ? (
           <WelcomeAuthScreen clerkConfigured />
         ) : !isSignedIn &&
           !(
@@ -550,12 +630,9 @@ export function AppContent({
             trip={activeTrip}
             personalLabel={activeTrip ? personalLabels[activeTrip.id] : undefined}
             leftAt={activeTrip ? tripRepository.getViewerLeftAt(activeTrip.id) : null}
-            theme={theme}
-            soundEnabled={soundEnabled}
             isExiting={isExiting}
-            onSelectTheme={setTheme}
-            onToggleSound={toggleSound}
             onBack={() => navigateBackWithTransition('/', { view: 'my-trips' })}
+            onTripUpdated={() => refreshTrips()}
             onRejoinTrip={
               activeTrip
                 ? () => {
@@ -582,14 +659,6 @@ export function AppContent({
                 view: 'trip-feature',
                 tripId: route.tripId,
                 feature,
-              });
-            }}
-            onOpenAddExpense={() => {
-              setOpenAddExpenseOnSpending(true);
-              navigateTo(`/trips/${encodeURIComponent(route.tripId)}/spending`, {
-                view: 'trip-feature',
-                tripId: route.tripId,
-                feature: 'spending',
               });
             }}
           />
@@ -633,12 +702,14 @@ export function AppContent({
                 />
               );
             }
-            if (activeTrip && route.feature === 'spending') {
+            if (activeTrip && (route.feature === 'spending' || route.feature === 'settlement')) {
               return (
                 <SpendingScreen
                   trip={activeTrip}
                   isExiting={isExiting}
                   initialOpenAdd={openAddExpenseOnSpending}
+                  initialPrimaryTab={route.feature === 'settlement' ? 'settlements' : 'expenses'}
+                  onTripClosed={() => refreshTrips()}
                   onBackToTrip={() => {
                     setOpenAddExpenseOnSpending(false);
                     backToTrip();
@@ -663,21 +734,43 @@ export function AppContent({
                 />
               );
             }
-            if (activeTrip && route.feature === 'settlement') {
+            if (
+              activeTrip &&
+              (route.feature === 'tools' ||
+                route.feature === 'settings' ||
+                route.feature === 'sound-theme')
+            ) {
               return (
-                <SettlementScreen
+                <ToolsScreen
                   trip={activeTrip}
+                  theme={theme}
+                  soundEnabled={soundEnabled}
+                  initialSubView={
+                    route.feature === 'settings'
+                      ? 'settings'
+                      : route.feature === 'sound-theme'
+                        ? 'sound-theme'
+                        : 'list'
+                  }
                   isExiting={isExiting}
+                  onSelectTheme={handleSelectTheme}
+                  onToggleSound={toggleSound}
                   onBackToTrip={backToTrip}
-                  onTripClosed={() => refreshTrips()}
-                  onOpenSpendingBill={() => {
-                    setOpenAddExpenseOnSpending(false);
-                    navigateTo(`/trips/${encodeURIComponent(activeTrip.id)}/spending`, {
+                  onTripClosed={() => {
+                    refreshTrips();
+                    navigateTo(`/trips/${encodeURIComponent(activeTrip.id)}/settlement`, {
                       view: 'trip-feature',
                       tripId: activeTrip.id,
-                      feature: 'spending',
+                      feature: 'settlement',
                     });
                   }}
+                  onOpenSubRoute={(feature) =>
+                    navigateTo(`/trips/${encodeURIComponent(activeTrip.id)}/${feature}`, {
+                      view: 'trip-feature',
+                      tripId: activeTrip.id,
+                      feature,
+                    })
+                  }
                 />
               );
             }
@@ -742,6 +835,37 @@ export function AppContent({
               />
             );
           })()}
+
+        {isInsideTrip && (
+          <BottomNavBar activeTab={activeBottomTab} onSelectTab={handleSelectBottomTab} />
+        )}
+
+        {isInsideTrip && toolsOpen && activeTrip && (
+          <ToolsOverlay
+            trip={activeTrip}
+            theme={theme}
+            soundEnabled={soundEnabled}
+            onSelectTheme={handleSelectTheme}
+            onToggleSound={toggleSound}
+            onClose={() => setToolsOpen(false)}
+            onTripUpdated={() => refreshTrips()}
+            onTripClosed={() => {
+              refreshTrips();
+              navigateTo(`/trips/${encodeURIComponent(activeTrip.id)}/settlement`, {
+                view: 'trip-feature',
+                tripId: activeTrip.id,
+                feature: 'settlement',
+              });
+            }}
+            onOpenSubRoute={(feature) =>
+              navigateTo(`/trips/${encodeURIComponent(activeTrip.id)}/${feature}`, {
+                view: 'trip-feature',
+                tripId: activeTrip.id,
+                feature,
+              })
+            }
+          />
+        )}
 
         {renameTarget && (
           <div

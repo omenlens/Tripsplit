@@ -131,12 +131,16 @@ export function TransportBadge3D({
   y,
   idPrefix = 'm3d',
   scale = 1,
+  onClick,
+  ariaLabel,
 }: {
   mode: TravelLegMode;
   x: number;
   y: number;
   idPrefix?: string;
   scale?: number;
+  onClick?: () => void;
+  ariaLabel?: string;
 }) {
   const iconProps = {
     x: -7.5,
@@ -148,7 +152,33 @@ export function TransportBadge3D({
   };
 
   return (
-    <g transform={`translate(${x}, ${y}) scale(${scale})`} pointerEvents="none">
+    <g
+      transform={`translate(${x}, ${y}) scale(${scale})`}
+      pointerEvents={onClick ? 'auto' : 'none'}
+      role={onClick ? 'button' : undefined}
+      tabIndex={onClick ? 0 : undefined}
+      aria-label={ariaLabel}
+      style={onClick ? { cursor: 'pointer' } : undefined}
+      onClick={
+        onClick
+          ? (e) => {
+              e.stopPropagation();
+              onClick();
+            }
+          : undefined
+      }
+      onKeyDown={
+        onClick
+          ? (e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                e.stopPropagation();
+                onClick();
+              }
+            }
+          : undefined
+      }
+    >
       <g className="transport-badge-3d">
         <ellipse cx="0" cy="13" rx="9" ry="3" fill="rgba(24, 14, 6, 0.34)" />
         <g filter={`url(#${idPrefix}-shadow)`}>

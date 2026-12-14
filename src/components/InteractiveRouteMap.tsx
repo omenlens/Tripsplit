@@ -15,6 +15,12 @@ import {
 import { tripRepository } from '../services/tripRepository';
 import type { TravelLegMode, Trip } from '../types/trip';
 import { formatMinorCurrency } from '../utils/currency';
+import {
+  playReleaseRelaxSound,
+  startStretchSound,
+  stopStretchSound,
+  updateStretchSound,
+} from '../utils/soundEffects';
 import { CompassHalo3D, Flag3D, MapMarkers3DDefs, Pin3D, TransportBadge3D } from './MapMarkers3D';
 
 interface MapNode {
@@ -26,6 +32,23 @@ interface MapNode {
   note?: string;
   x: number;
   y: number;
+}
+
+function formatLegModePhrase(mode: TravelLegMode): string {
+  switch (mode) {
+    case 'car':
+      return 'Car (by road)';
+    case 'train':
+      return 'Train (by train)';
+    case 'plane':
+      return 'Flight (by flight)';
+    case 'bus':
+      return 'Bus (by bus)';
+    case 'two-wheeler':
+      return 'Two-wheeler (by two-wheeler)';
+    case 'walking':
+      return 'Walking (on foot)';
+  }
 }
 
 function LegModeIcon({ mode }: { mode?: TravelLegMode }) {
@@ -64,6 +87,10 @@ export function InteractiveRouteMap({ trip, onOpenJourney, onOpenSpending }: Int
   });
 
   const [selectedNode, setSelectedNode] = useState<MapNode | null>(null);
+  const [selectedLeg, setSelectedLeg] = useState<{ from: string; to: string; mode: TravelLegMode } | null>(null);
+  const [showExpenseTooltip, setShowExpenseTooltip] = useState(false);
+  const longPressTimerRef = useRef<number | null>(null);
+  const longPressTriggeredRef = useRef(false);
   const [showExpenseFlashcard, setShowExpenseFlashcard] = useState<boolean>(() => {
     try {
       const saved = window.localStorage.getItem(EXPENSE_FLASHCARD_PREF_KEY);
@@ -87,6 +114,27 @@ export function InteractiveRouteMap({ trip, onOpenJourney, onOpenSpending }: Int
   }
   const [newlyAddedId, setNewlyAddedId] = useState<string | null>(null);
   const [routeConnected, setRouteConnected] = useState(false);
+
+  // Elastic route-path stretching state (pulls route anywhere, even outside map box, & reverses on release)
+  const svgRef = useRef<SVGSVGElement>(null);
+  const [stretchState, setStretchState] = useState<{
+    segIdx: number;
+    dx: number;
+    dy: number;
+    active: boolean;
+  } | null>(null);
+  const stretchStartRef = useRef<{ x: number; y: number } | null>(null);
+  const stretchTrailRef = useRef<Array<{ dx: number; dy: number }>>([]);
+  const reverseRafRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (reverseRafRef.current !== null) {
+        window.cancelAnimationFrame(reverseRafRef.current);
+      }
+      stopStretchSound();
+    };
+  }, []);
 
   useEffect(() => {
     setRouteConnected(false);
@@ -127,9 +175,9 @@ export function InteractiveRouteMap({ trip, onOpenJourney, onOpenSpending }: Int
   ];
 
   const count = rawList.length;
-  const stepX = count === 2 ? 226 : 134;
-  const padX = count === 2 ? 84 : 68;
-  const svgWidth = Math.max(390, padX * 2 + (count - 1) * stepX);
+  const stepX = count === 2 ? 194 : 134;
+  const padX = count === 2 ? 66 : 68;
+  const svgWidth = Math.max(336, padX * 2 + (count - 1) * stepX);
   const svgHeight = 176;
 
   // Wide winding zigzag for generous space around each pin & label
@@ -141,17 +189,135 @@ export function InteractiveRouteMap({ trip, onOpenJourney, onOpenSpending }: Int
   }));
 
   let pathD = `M ${nodes[0].x} ${nodes[0].y}`;
-  const legMidpoints: Array<{ x: number; y: number; mode: TravelLegMode }> = [];
+  const legSegments: Array<{ i: number; d: string }> = [];
+  const legMidpoints: Array<{ x: number; y: number; mode: TravelLegMode; from: string; to: string }> = [];
   for (let i = 0; i < nodes.length - 1; i++) {
     const a = nodes[i];
     const b = nodes[i + 1];
     const midX = (a.x + b.x) / 2;
     const midY = (a.y + b.y) / 2;
-    pathD += ` C ${midX} ${a.y}, ${midX} ${b.y}, ${b.x} ${b.y}`;
+    let segCmd: string;
+    let badgeX = midX;
+    let badgeY = midY;
+
+    if (stretchState && stretchState.segIdx === i) {
+      const pullX = midX + stretchState.dx;
+      const pullY = midY + stretchState.dy;
+      // Quadratic Bezier pulled to control point so curve peak reaches near (pullX, pullY)
+      const qx = 2 * pullX - midX;
+      const qy = 2 * pullY - midY;
+      segCmd = `Q ${qx} ${qy}, ${b.x} ${b.y}`;
+      badgeX = pullX;
+      badgeY = pullY;
+    } else {
+      segCmd = `C ${midX} ${a.y}, ${midX} ${b.y}, ${b.x} ${b.y}`;
+    }
+
+    pathD += ` ${segCmd}`;
+    legSegments.push({ i, d: `M ${a.x} ${a.y} ${segCmd}` });
+
     const legMode = i < (trip.stops?.length ?? 0) ? trip.stops?.[i]?.mode : trip.endMode;
     if (legMode) {
-      legMidpoints.push({ x: midX, y: midY, mode: legMode });
+      legMidpoints.push({ x: badgeX, y: badgeY, mode: legMode, from: a.name, to: b.name });
     }
+  }
+
+  function clientToSvgPoint(clientX: number, clientY: number): { x: number; y: number } {
+    const svg = svgRef.current;
+    if (!svg) return { x: clientX, y: clientY };
+    const ctm = svg.getScreenCTM();
+    if (!ctm) {
+      const rect = svg.getBoundingClientRect();
+      return { x: clientX - rect.left, y: clientY - rect.top };
+    }
+    const pt = svg.createSVGPoint();
+    pt.x = clientX;
+    pt.y = clientY;
+    const transformed = pt.matrixTransform(ctm.inverse());
+    return { x: transformed.x, y: transformed.y };
+  }
+
+  function handleLegStretchStart(segIdx: number, e: PointerEvent<SVGPathElement>) {
+    e.stopPropagation();
+    if (reverseRafRef.current !== null) {
+      window.cancelAnimationFrame(reverseRafRef.current);
+      reverseRafRef.current = null;
+    }
+    dragRef.current.active = false;
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // ignore if unsupported
+    }
+    const pt = clientToSvgPoint(e.clientX, e.clientY);
+    stretchStartRef.current = pt;
+    stretchTrailRef.current = [{ dx: 0, dy: 0 }];
+    setStretchState({ segIdx, dx: 0, dy: 0, active: true });
+    startStretchSound();
+  }
+
+  function handleLegStretchMove(segIdx: number, e: PointerEvent<SVGPathElement>) {
+    if (!stretchStartRef.current) return;
+    e.stopPropagation();
+    const pt = clientToSvgPoint(e.clientX, e.clientY);
+    const dx = pt.x - stretchStartRef.current.x;
+    const dy = pt.y - stretchStartRef.current.y;
+    const trail = stretchTrailRef.current;
+    const last = trail[trail.length - 1];
+    if (!last || Math.hypot(dx - last.dx, dy - last.dy) >= 2.5) {
+      trail.push({ dx, dy });
+    }
+    setStretchState({ segIdx, dx, dy, active: true });
+    updateStretchSound(Math.hypot(dx, dy));
+  }
+
+  function handleLegStretchEnd(segIdx: number, e: PointerEvent<SVGPathElement>) {
+    if (!stretchStartRef.current) return;
+    e.stopPropagation();
+    try {
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }
+    } catch {
+      // ignore
+    }
+    stretchStartRef.current = null;
+
+    const trail = stretchTrailRef.current;
+    const last = trail[trail.length - 1] ?? { dx: 0, dy: 0 };
+    const maxDist = trail.reduce((m, p) => Math.max(m, Math.hypot(p.dx, p.dy)), 0);
+
+    if (trail.length <= 1 && maxDist < 3) {
+      stopStretchSound();
+      setStretchState(null);
+      return;
+    }
+
+    const durationMs = Math.max(380, Math.min(780, 340 + maxDist * 1.4));
+    playReleaseRelaxSound(durationMs, Math.hypot(last.dx, last.dy));
+
+    const startTime = performance.now();
+    const step = (now: number) => {
+      const t = Math.min(1, (now - startTime) / durationMs);
+      // Smooth reverse along the recorded drag path back to (0, 0)
+      const revPos = (1 - t) * (trail.length - 1);
+      const lo = Math.floor(revPos);
+      const hi = Math.min(trail.length - 1, lo + 1);
+      const frac = revPos - lo;
+      const p0 = trail[lo];
+      const p1 = trail[hi];
+      const dx = p0.dx + (p1.dx - p0.dx) * frac;
+      const dy = p0.dy + (p1.dy - p0.dy) * frac;
+
+      if (t < 1) {
+        setStretchState({ segIdx, dx, dy, active: false });
+        reverseRafRef.current = window.requestAnimationFrame(step);
+      } else {
+        reverseRafRef.current = null;
+        setStretchState(null);
+      }
+    };
+    reverseRafRef.current = window.requestAnimationFrame(step);
   }
 
   function handlePointerDown(e: PointerEvent<HTMLDivElement>) {
@@ -180,22 +346,23 @@ export function InteractiveRouteMap({ trip, onOpenJourney, onOpenSpending }: Int
   }
 
   return (
-    <div className="route-map-wrapper">
+    <div className={`route-map-wrapper ${stretchState ? 'route-map-wrapper--stretching' : ''}`}>
       <div
         ref={scrollerRef}
-        className="route-map-scroller"
-        aria-label="Interactive route map, drag horizontally to pan"
+        className={`route-map-scroller ${stretchState ? 'route-map-scroller--stretching' : ''}`}
+        aria-label="Interactive route map, drag horizontally to pan or pull any route line to stretch"
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
         onPointerLeave={handlePointerUp}
       >
         <svg
+          ref={svgRef}
           width={svgWidth}
           height={svgHeight}
           viewBox={`0 0 ${svgWidth} ${svgHeight}`}
           xmlns="http://www.w3.org/2000/svg"
-          style={{ display: 'block' }}
+          style={{ display: 'block', overflow: 'visible' }}
         >
           {/* Muted terrain washes & faint contour lines */}
           <MapMarkers3DDefs idPrefix="irm-m3d" />
@@ -295,6 +462,40 @@ export function InteractiveRouteMap({ trip, onOpenJourney, onOpenSpending }: Int
             </>
           )}
 
+          {/* Elastic stretch hit targets on each route leg */}
+          {legSegments.map(({ i, d }) => (
+            <path
+              key={`stretch-hit-${i}`}
+              d={d}
+              stroke="transparent"
+              strokeWidth="28"
+              strokeLinecap="round"
+              fill="none"
+              style={{
+                cursor: stretchState?.segIdx === i && stretchState.active ? 'grabbing' : 'grab',
+                touchAction: 'none',
+              }}
+              onPointerDown={(e) => handleLegStretchStart(i, e)}
+              onPointerMove={(e) => handleLegStretchMove(i, e)}
+              onPointerUp={(e) => handleLegStretchEnd(i, e)}
+              onPointerCancel={(e) => handleLegStretchEnd(i, e)}
+            />
+          ))}
+
+          {/* Glowing elastic pull handle when stretching */}
+          {stretchState && nodes[stretchState.segIdx] && nodes[stretchState.segIdx + 1] && (() => {
+            const a = nodes[stretchState.segIdx];
+            const b = nodes[stretchState.segIdx + 1];
+            const hx = (a.x + b.x) / 2 + stretchState.dx;
+            const hy = (a.y + b.y) / 2 + stretchState.dy;
+            return (
+              <g pointerEvents="none">
+                <circle cx={hx} cy={hy} r="13" fill="rgba(245, 184, 65, 0.34)" />
+                <circle cx={hx} cy={hy} r="6.5" fill="#FFFBEB" stroke="#B94D23" strokeWidth="2.4" />
+              </g>
+            );
+          })()}
+
           {/* 3D Animated Transport Badges along legs that have a travel mode */}
           {legMidpoints.map((leg, idx) => (
             <TransportBadge3D
@@ -304,6 +505,11 @@ export function InteractiveRouteMap({ trip, onOpenJourney, onOpenSpending }: Int
               y={leg.y}
               idPrefix="irm-m3d"
               scale={0.88}
+              ariaLabel={`${leg.from} to ${leg.to}: ${formatLegModePhrase(leg.mode)}`}
+              onClick={() => {
+                setSelectedNode(null);
+                setSelectedLeg({ from: leg.from, to: leg.to, mode: leg.mode });
+              }}
             />
           ))}
 
@@ -334,11 +540,13 @@ export function InteractiveRouteMap({ trip, onOpenJourney, onOpenSpending }: Int
                 style={{ cursor: 'pointer' }}
                 onClick={() => {
                   if (dragRef.current.moved) return;
+                  setSelectedLeg(null);
                   setSelectedNode((cur) => (cur?.id === node.id ? null : node));
                 }}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' || e.key === ' ') {
                     e.preventDefault();
+                    setSelectedLeg(null);
                     setSelectedNode((cur) => (cur?.id === node.id ? null : node));
                   }
                 }}
@@ -405,17 +613,82 @@ export function InteractiveRouteMap({ trip, onOpenJourney, onOpenSpending }: Int
             <ArrowRight size={16} />
           </button>
         )}
-        <button
-          type="button"
-          className={`route-map-expense-toggle ${showExpenseFlashcard ? 'route-map-expense-toggle--on' : ''}`}
-          onClick={toggleExpenseFlashcard}
-          aria-pressed={showExpenseFlashcard}
-          title="Show or hide destination spending flashcard when clicking a pin"
-        >
-          <Wallet size={13} />
-          <span>Expenses: {showExpenseFlashcard ? 'On' : 'Off'}</span>
-        </button>
+        <div style={{ position: 'relative' }}>
+          {showExpenseTooltip && (
+            <div className="expense-toggle-tooltip" role="tooltip">
+              Turns on or off the destination spending flashcard when you tap a map pin.
+            </div>
+          )}
+          <button
+            type="button"
+            className={`route-map-expense-toggle ${showExpenseFlashcard ? 'route-map-expense-toggle--on' : ''}`}
+            onMouseEnter={() => setShowExpenseTooltip(true)}
+            onMouseLeave={() => {
+              setShowExpenseTooltip(false);
+              if (longPressTimerRef.current !== null) {
+                window.clearTimeout(longPressTimerRef.current);
+                longPressTimerRef.current = null;
+              }
+            }}
+            onPointerDown={() => {
+              longPressTriggeredRef.current = false;
+              longPressTimerRef.current = window.setTimeout(() => {
+                longPressTriggeredRef.current = true;
+                setShowExpenseTooltip(true);
+              }, 450);
+            }}
+            onPointerUp={() => {
+              if (longPressTimerRef.current !== null) {
+                window.clearTimeout(longPressTimerRef.current);
+                longPressTimerRef.current = null;
+              }
+            }}
+            onPointerCancel={() => {
+              if (longPressTimerRef.current !== null) {
+                window.clearTimeout(longPressTimerRef.current);
+                longPressTimerRef.current = null;
+              }
+              setShowExpenseTooltip(false);
+            }}
+            onClick={() => {
+              if (longPressTriggeredRef.current) {
+                longPressTriggeredRef.current = false;
+                return;
+              }
+              toggleExpenseFlashcard();
+            }}
+            aria-pressed={showExpenseFlashcard}
+            title="Turns on or off the destination spending flashcard when you tap a map pin"
+          >
+            <Wallet size={13} />
+            <span>Expenses: {showExpenseFlashcard ? 'On' : 'Off'}</span>
+          </button>
+        </div>
       </div>
+
+      {selectedLeg && (
+        <div className="stop-detail-bar" role="status">
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
+            <span style={{ display: 'inline-flex', color: 'var(--route)' }}>
+              <LegModeIcon mode={selectedLeg.mode} />
+            </span>
+            <span style={{ fontWeight: 700 }}>
+              {selectedLeg.from} → {selectedLeg.to}
+            </span>
+            <span style={{ color: 'var(--ink-muted)', fontWeight: 600 }}>
+              · {formatLegModePhrase(selectedLeg.mode)}
+            </span>
+          </div>
+          <button
+            type="button"
+            aria-label="Close transport mode details"
+            onClick={() => setSelectedLeg(null)}
+            style={{ padding: '4px', color: 'var(--ink-muted)' }}
+          >
+            <X size={15} />
+          </button>
+        </div>
+      )}
 
       {selectedNode && (() => {
         const viewerId = tripRepository.getCurrentViewerId();
@@ -462,9 +735,12 @@ export function InteractiveRouteMap({ trip, onOpenJourney, onOpenSpending }: Int
                       alignItems: 'center',
                       gap: '4px',
                       color: 'var(--route)',
+                      fontSize: '12.5px',
+                      fontWeight: 600,
                     }}
                   >
                     <LegModeIcon mode={selectedNode.mode} />
+                    <span>{formatLegModePhrase(selectedNode.mode)}</span>
                   </span>
                 )}
               </div>

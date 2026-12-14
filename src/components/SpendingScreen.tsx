@@ -4,6 +4,7 @@ import {
   ChevronDown,
   ChevronUp,
   Lock,
+  MapPin,
   Pencil,
   Plus,
   Trash2,
@@ -24,7 +25,9 @@ import {
   formatMultiCurrencyTotals,
 } from '../utils/currency';
 import { ExpenseFormSheet } from './ExpenseFormSheet';
+import { SettlementScreen } from './SettlementScreen';
 
+type PrimarySpendingTab = 'expenses' | 'settlements';
 type SpendingTab = 'group' | 'my';
 type CategoryFilter = 'All' | ExpenseCategory;
 type CurrencyDisplayMode = 'original' | 'converted';
@@ -61,19 +64,24 @@ interface SpendingScreenProps {
   trip: Trip;
   isExiting: boolean;
   initialOpenAdd?: boolean;
+  initialPrimaryTab?: PrimarySpendingTab;
   onBackToTrip: () => void;
+  onTripClosed?: () => void;
 }
 
 export function SpendingScreen({
   trip,
   isExiting,
   initialOpenAdd = false,
+  initialPrimaryTab = 'expenses',
   onBackToTrip,
+  onTripClosed,
 }: SpendingScreenProps) {
   const viewerId = tripRepository.getCurrentViewerId();
   const isAdmin = trip.adminUsername === viewerId;
   const baseCurrency = trip.baseCurrency ?? 'INR';
 
+  const [primaryTab, setPrimaryTab] = useState<PrimarySpendingTab>(initialPrimaryTab);
   const [activeTab, setActiveTab] = useState<SpendingTab>('group');
   const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>('All');
   const [ledgerCollapsed, setLedgerCollapsed] = useState(false);
@@ -159,9 +167,65 @@ export function SpendingScreen({
   }
 
   const filteredGroupExpenses = useMemo(() => {
-    if (categoryFilter === 'All') return groupExpenses;
-    return groupExpenses.filter((e) => e.category === categoryFilter);
+    const list =
+      categoryFilter === 'All'
+        ? groupExpenses
+        : groupExpenses.filter((e) => e.category === categoryFilter);
+    return [...list].sort(
+      (a, b) => new Date(a.occurredAt).getTime() - new Date(b.occurredAt).getTime()
+    );
   }, [groupExpenses, categoryFilter]);
+
+  function groupItemsByDestination<T>(
+    items: T[],
+    getExp: (item: T) => TripExpense
+  ): Array<{ label: string; items: T[] }> {
+    const routeOrder = [
+      trip.startLocation,
+      ...(trip.stops ?? []).map((s) => s.name),
+      trip.endLocation,
+    ].map((n) => n.trim().toLowerCase());
+
+    const map = new Map<string, { label: string; items: T[]; earliestMs: number }>();
+    for (const item of items) {
+      const exp = getExp(item);
+      const rawLabel = exp.stopName?.trim() || 'General trip expenses';
+      const key = rawLabel.toLowerCase();
+      const ms = new Date(exp.occurredAt).getTime();
+      const existing = map.get(key);
+      if (existing) {
+        existing.items.push(item);
+        if (!Number.isNaN(ms) && ms < existing.earliestMs) existing.earliestMs = ms;
+      } else {
+        map.set(key, {
+          label: rawLabel,
+          items: [item],
+          earliestMs: Number.isNaN(ms) ? Number.MAX_SAFE_INTEGER : ms,
+        });
+      }
+    }
+
+    const groups = Array.from(map.entries()).map(([key, g]) => {
+      g.items.sort(
+        (a, b) =>
+          new Date(getExp(a).occurredAt).getTime() -
+          new Date(getExp(b).occurredAt).getTime()
+      );
+      const routeIdx = routeOrder.indexOf(key);
+      return { key, ...g, routeIdx };
+    });
+
+    groups.sort((a, b) => {
+      if (a.routeIdx !== -1 && b.routeIdx !== -1) return a.routeIdx - b.routeIdx;
+      if (a.routeIdx !== -1) return -1;
+      if (b.routeIdx !== -1) return 1;
+      if (a.key === 'general trip expenses') return 1;
+      if (b.key === 'general trip expenses') return -1;
+      return a.earliestMs - b.earliestMs;
+    });
+
+    return groups.map(({ label, items: groupItems }) => ({ label, items: groupItems }));
+  }
 
   const groupTotalLabel = useMemo(
     () =>
@@ -328,9 +392,19 @@ export function SpendingScreen({
       })),
     ];
     return list.sort(
-      (a, b) => new Date(b.occurredAt).getTime() - new Date(a.occurredAt).getTime()
+      (a, b) => new Date(a.occurredAt).getTime() - new Date(b.occurredAt).getTime()
     );
   }, [myGroupShareRows, myLendRows, filteredPersonalExpenses]);
+
+  const groupedGroupExpenses = useMemo(
+    () => groupItemsByDestination(filteredGroupExpenses, (e) => e),
+    [filteredGroupExpenses, trip.startLocation, trip.stops, trip.endLocation]
+  );
+
+  const groupedMyRows = useMemo(
+    () => groupItemsByDestination(myCombinedRows, (r) => r.expense),
+    [myCombinedRows, trip.startLocation, trip.stops, trip.endLocation]
+  );
 
   const memberBreakdowns = useMemo(() => {
     return crew.map((member) => {
@@ -382,6 +456,7 @@ export function SpendingScreen({
     <section
       className={`screen-panel spending-screen ${isExiting ? 'screen-panel--exit' : 'screen-panel--enter'}`}
       aria-label="Spending"
+      style={{ paddingBottom: '120px' }}
     >
       <div className="subscreen-topbar">
         <button type="button" className="back-btn" onClick={onBackToTrip}>
@@ -394,10 +469,43 @@ export function SpendingScreen({
         </span>
       </div>
 
-      <h1 className="page-title-serif" style={{ margin: '0 0 12px' }}>
+      <h1 className="page-title-serif" style={{ margin: '0 0 10px' }}>
         Spending
       </h1>
 
+      {/* Primary Segmented Tabs: EXPENSES | SETTLEMENTS */}
+      <div className="spending-seg-bar" role="tablist" aria-label="Spending sections">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={primaryTab === 'expenses'}
+          className={`spending-seg-btn ${primaryTab === 'expenses' ? 'spending-seg-btn--active' : ''}`}
+          onClick={() => setPrimaryTab('expenses')}
+        >
+          Expenses
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={primaryTab === 'settlements'}
+          className={`spending-seg-btn ${primaryTab === 'settlements' ? 'spending-seg-btn--active' : ''}`}
+          onClick={() => setPrimaryTab('settlements')}
+        >
+          Settlements
+        </button>
+      </div>
+
+      {primaryTab === 'settlements' ? (
+        <SettlementScreen
+          trip={trip}
+          isExiting={false}
+          embedded
+          onBackToTrip={() => setPrimaryTab('expenses')}
+          onOpenSpendingBill={() => setPrimaryTab('expenses')}
+          onTripClosed={onTripClosed}
+        />
+      ) : (
+      <>
       {/* Two Tabs: Group Expense & My Expense */}
       <div className="spending-tabs" role="tablist" aria-label="Expense views">
         <button
@@ -537,8 +645,16 @@ export function SpendingScreen({
                   </p>
                 </div>
               ) : (
-                <div className="expense-list">
-                  {filteredGroupExpenses.map((exp) => {
+                <div className="expense-dest-groups">
+                  {groupedGroupExpenses.map((group) => (
+                    <div key={`gdest-${group.label}`} className="expense-dest-group">
+                      <div className="expense-dest-heading">
+                        <MapPin size={13} color="var(--accent)" />
+                        <span>{group.label}</span>
+                        <span className="expense-dest-count">{group.items.length}</span>
+                      </div>
+                      <div className="expense-list">
+                        {group.items.map((exp) => {
                     const expCurrency = exp.currency ?? baseCurrency;
                     const isExpanded = Boolean(expandedIds[exp.id]);
                     const includedCount = exp.shares?.filter((s) => s.included).length ?? 0;
@@ -695,6 +811,7 @@ export function SpendingScreen({
                               )}
                             </div>
 
+                            {trip.status !== 'completed' && !tripRepository.getViewerLeftAt(trip.id) && (
                             <div className="expense-actions-row">
                               <button
                                 type="button"
@@ -786,11 +903,15 @@ export function SpendingScreen({
                                 </button>
                               ) : null}
                             </div>
+                            )}
                           </div>
                         )}
                       </article>
                     );
                   })}
+                      </div>
+                    </div>
+                  ))}
                 </div>
               )}
 
@@ -868,7 +989,7 @@ export function SpendingScreen({
             </>
           ) : (
             /* My Expense Tab */
-            <div className="expense-list">
+            <div>
               {myCombinedRows.length === 0 ? (
                 <div className="form-card" style={{ textAlign: 'center', padding: '24px 16px' }}>
                   <p style={{ margin: 0, fontSize: '14px', color: 'var(--ink-muted)' }}>
@@ -876,7 +997,16 @@ export function SpendingScreen({
                   </p>
                 </div>
               ) : (
-                myCombinedRows.map((row) => {
+                <div className="expense-dest-groups">
+                  {groupedMyRows.map((group) => (
+                    <div key={`mdest-${group.label}`} className="expense-dest-group">
+                      <div className="expense-dest-heading">
+                        <MapPin size={13} color="var(--accent)" />
+                        <span>{group.label}</span>
+                        <span className="expense-dest-count">{group.items.length}</span>
+                      </div>
+                      <div className="expense-list">
+                        {group.items.map((row) => {
                   const expCurrency = row.expense.currency ?? baseCurrency;
                   if (row.kind === 'lend') {
                     const isLent = row.role === 'lent';
@@ -978,6 +1108,7 @@ export function SpendingScreen({
                         </div>
                       </div>
 
+                      {trip.status !== 'completed' && !tripRepository.getViewerLeftAt(trip.id) && (
                       <div className="expense-actions-row" style={{ marginTop: '8px' }}>
                         <button
                           type="button"
@@ -1024,9 +1155,14 @@ export function SpendingScreen({
                           </button>
                         )}
                       </div>
+                      )}
                     </article>
                   );
-                })
+                })}
+                      </div>
+                    </div>
+                  ))}
+                </div>
               )}
             </div>
           )}
@@ -1035,15 +1171,19 @@ export function SpendingScreen({
 
       {/* Fixed Bottom-Right + Add Expense Button */}
       {trip.status !== 'completed' && !tripRepository.getViewerLeftAt(trip.id) && (
-        <button
-          type="button"
-          className="spending-fab-add"
-          onClick={openNewExpense}
-          aria-label="Add Expense"
-        >
-          <Plus size={18} strokeWidth={2.4} />
-          <span>Add Expense</span>
-        </button>
+        <div className="spending-fab-stack">
+          <button
+            type="button"
+            className="spending-fab-add"
+            onClick={openNewExpense}
+            aria-label="Add Expense"
+          >
+            <Plus size={18} strokeWidth={2.4} />
+            <span>Add Expense</span>
+          </button>
+        </div>
+      )}
+      </>
       )}
 
       {sheetOpen && (

@@ -175,7 +175,7 @@ export function BulletinScreen({
                   <div className="bulletin-bubble-content">
                     <div className="bulletin-meta-row">
                       <span className="bulletin-meta-text">
-                        @{notice.authorId} · {formatNoticeTimestamp(notice.createdAt)}
+                        @{tripRepository.resolveMemberDisplayName(trip.id, notice.authorId)} · {formatNoticeTimestamp(notice.createdAt)}
                       </span>
 
                       {isAuthor && confirmDeleteId !== notice.id && (

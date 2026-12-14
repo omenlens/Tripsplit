@@ -305,7 +305,7 @@ export function WelcomeAuthScreen({ clerkConfigured }: WelcomeAuthScreenProps) {
         <video
           ref={videoRef}
           className="welcome-media"
-          src="/video/Tripsplit_Background_Loop.mp4"
+          src="/scenes/paper-journeys-calm.mp4"
           poster="/scenes/map-parchment.jpg"
           autoPlay
           muted

@@ -1,11 +1,9 @@
 export type ThemeMode =
-  | 'light'
+  | 'jaipur'
   | 'espresso'
-  | 'crimson'
-  | 'nordic'
-  | 'cinnamon'
-  | 'amethyst'
-  | 'emerald';
+  | 'kashmir'
+  | 'banaras'
+  | 'coorg';
 
 export type TravelLegMode = 'car' | 'bus' | 'train' | 'plane' | 'two-wheeler' | 'walking';
 

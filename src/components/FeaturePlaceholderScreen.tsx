@@ -23,6 +23,18 @@ const FEATURE_META: Record<TripSubRouteKey, { title: string; subtitle: string }>
     title: 'To-do',
     subtitle: 'Coordinate packing lists and shared pre-trip tasks here next.',
   },
+  tools: {
+    title: 'Tools',
+    subtitle: 'Access trip utilities and settings.',
+  },
+  settings: {
+    title: 'Trip Settings',
+    subtitle: 'Manage trip details, invite link, and status.',
+  },
+  'sound-theme': {
+    title: 'Sound & Theme',
+    subtitle: 'Customize sound effects and color themes.',
+  },
   bulletin: {
     title: 'Bulletin',
     subtitle: 'Post trip announcements and important updates here next.',

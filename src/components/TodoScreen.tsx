@@ -4,6 +4,7 @@ import { tripRepository } from '../services/tripRepository';
 import type { Trip, TripCrewMember, TripTodoItem } from '../types/trip';
 import { getCrewIdentityColor } from '../utils/crewColors';
 import { formatJoinedDateTime } from '../utils/dateTime';
+import { playSoundEvent } from '../utils/soundEffects';
 
 type TodoTab = 'crew' | 'my';
 
@@ -110,12 +111,20 @@ export function TodoScreen({ trip, isExiting, onBackToTrip }: TodoScreenProps) {
         }),
       () => {
         setDraft('');
+        playSoundEvent('todo_added');
       }
     );
   }
 
   function handleToggle(todoId: string) {
-    void runTodoSave(() => tripRepository.toggleTodo(trip.id, todoId));
+    const existing = [...crewItems, ...myItems].find((t) => t.id === todoId);
+    const willComplete = existing ? !existing.completed : true;
+    void runTodoSave(
+      () => tripRepository.toggleTodo(trip.id, todoId),
+      () => {
+        playSoundEvent(willComplete ? 'todo_completed' : 'tap_soft');
+      }
+    );
   }
 
   function handleDelete(todoId: string) {
