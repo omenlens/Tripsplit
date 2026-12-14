@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { createPortal } from 'react-dom';
-import { AtSign, Lock, X } from 'lucide-react';
+import { AtSign, Eye, EyeOff, Lock, X } from 'lucide-react';
 import { getBackgroundVideoEnabled } from '../utils/backgroundPref';
 
 export const USERNAME_COOLDOWN_DAYS = 49; // 7 weeks
@@ -76,7 +76,7 @@ export function validateHandle(raw: string): { valid: boolean; clean: string; er
 
 interface UsernameSetupScreenProps {
   suggestedName?: string | null;
-  onSaveHandle: (cleanHandle: string) => Promise<{ ok: boolean; error?: string }>;
+  onSaveHandle: (cleanHandle: string, password?: string) => Promise<{ ok: boolean; error?: string }>;
   onSignOut?: () => void;
 }
 
@@ -90,6 +90,8 @@ export function UsernameSetupScreen({
     .replace(/[^a-z0-9_]/g, '')
     .slice(0, 20);
   const [handle, setHandle] = useState(initialSuggestion);
+  const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   const bgVideoEnabled = getBackgroundVideoEnabled();
@@ -103,7 +105,8 @@ export function UsernameSetupScreen({
     }
     setSaving(true);
     setError('');
-    const res = await onSaveHandle(check.clean);
+    const trimmedPassword = password.trim();
+    const res = await onSaveHandle(check.clean, trimmedPassword || undefined);
     setSaving(false);
     if (!res.ok) {
       setError(res.error ?? 'Could not save username handle.');
@@ -170,6 +173,48 @@ export function UsernameSetupScreen({
                   />
                 </div>
                 <p className="field-hint">4–20 characters · lowercase letters, numbers, underscores.</p>
+              </div>
+
+              <div className="field-group">
+                <label className="field-label" htmlFor="setup-password">
+                  Password <span style={{ fontWeight: 400, color: 'var(--ink-muted)' }}>(to also log in with @username)</span>
+                </label>
+                <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+                  <input
+                    id="setup-password"
+                    type={showPassword ? 'text' : 'password'}
+                    autoComplete="new-password"
+                    className="field-input"
+                    style={{ paddingRight: '40px' }}
+                    placeholder="Add a password (optional)"
+                    value={password}
+                    onChange={(e) => {
+                      setPassword(e.target.value);
+                      if (error) setError('');
+                    }}
+                    disabled={saving}
+                  />
+                  <button
+                    type="button"
+                    aria-label={showPassword ? 'Hide password' : 'Show password'}
+                    onClick={() => setShowPassword((v) => !v)}
+                    disabled={saving}
+                    style={{
+                      position: 'absolute',
+                      right: '8px',
+                      background: 'transparent',
+                      border: 'none',
+                      padding: '6px',
+                      color: 'var(--ink-muted)',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                  </button>
+                </div>
+                <p className="field-hint">Set a password if you want to log in with @username + password later.</p>
               </div>
 
               {error && (

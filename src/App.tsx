@@ -105,7 +105,7 @@ interface AppContentProps {
   needsUsernameSetup?: boolean;
   suggestedHandle?: string | null;
   unsafeMetadata?: Record<string, unknown> | null;
-  onUpdateHandle?: (cleanHandle: string) => Promise<{ ok: boolean; error?: string }>;
+  onUpdateHandle?: (cleanHandle: string, password?: string) => Promise<{ ok: boolean; error?: string }>;
   getToken: (() => Promise<string | null>) | null;
   onSignOut?: () => void;
 }
@@ -1070,13 +1070,16 @@ function ContinueGoogleSignUpBridge({
   const { signUp } = useSignUp();
 
   async function handleSaveGoogleUsername(
-    cleanHandle: string
+    cleanHandle: string,
+    password?: string
   ): Promise<{ ok: boolean; error?: string }> {
     if (!signUp) {
       return { ok: false, error: 'Sign-up session expired. Please try Google sign-in again.' };
     }
     try {
-      const { error: updErr } = await signUp.update({ username: cleanHandle });
+      const { error: updErr } = await signUp.update(
+        password ? { username: cleanHandle, password } : { username: cleanHandle }
+      );
       if (updErr) {
         const obj = updErr as {
           errors?: Array<{ longMessage?: string; message?: string }>;
@@ -1110,6 +1113,12 @@ function ContinueGoogleSignUpBridge({
         onComplete();
         return { ok: true };
       }
+      if (signUp.missingFields?.includes('password') && !password) {
+        return {
+          ok: false,
+          error: 'Please enter a password above to finish creating your account.',
+        };
+      }
       return {
         ok: false,
         error: 'Additional verification is required in Clerk settings. Disable email/phone verification for username.',
@@ -1134,7 +1143,10 @@ function ClerkAppBridge() {
   const { user } = useUser();
   const { signOut } = useClerk();
 
-  async function handleUpdateHandle(cleanHandle: string): Promise<{ ok: boolean; error?: string }> {
+  async function handleUpdateHandle(
+    cleanHandle: string,
+    password?: string
+  ): Promise<{ ok: boolean; error?: string }> {
     if (!user) return { ok: false, error: 'Not signed in.' };
     const nowIso = new Date().toISOString();
     try {
@@ -1145,6 +1157,9 @@ function ClerkAppBridge() {
           usernameSetAt: nowIso,
         },
       });
+      if (password) {
+        await user.updatePassword({ newPassword: password });
+      }
       saveUsernameUpdatedAt(user.id, nowIso);
       if (hasSupabaseConfig()) {
         const sb = createClerkSupabaseClient(() => getToken({ template: 'supabase' }));
